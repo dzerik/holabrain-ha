@@ -74,7 +74,7 @@ jobs:
       # Pinned to a commit rather than to @master. A moving ref means whoever controls
       # that repository decides what runs here, with this workflow's token. Dependabot
       # bumps the pin weekly, so pinning does not mean going stale.
-      - uses: home-assistant/actions/hassfest@06749dd8c0b54f350bc69c8752456cee498808a3 # master
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
 
   hacs:
     # HACS can only read publicly available information, so its validation cannot run
