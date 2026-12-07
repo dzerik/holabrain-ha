@@ -75,6 +75,7 @@ from .const import (
     MODE_EXCLUSIVE,
 )
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
+from .snapshots import SnapshotStore
 
 
 class _SnapshotContext:
@@ -163,6 +164,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
+        self.snapshots = SnapshotStore()
         self._mqtt: MqttClient | None = None
         self._store: Store[dict[str, Any]] = Store(
             hass,
@@ -613,6 +615,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         registry = dr.async_get(self.hass)
         for thing_code in thing_codes:
+            self.snapshots.forget(thing_code)
             device = registry.async_get_device(identifiers={(DOMAIN, thing_code)})
             if device is None:
                 continue
@@ -882,6 +885,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
 
     async def async_shutdown(self) -> None:
         """Tear down the push connection and the revalidation timer."""
+        self.snapshots.clear()
         if self._unsub_revalidate is not None:
             self._unsub_revalidate()
             self._unsub_revalidate = None

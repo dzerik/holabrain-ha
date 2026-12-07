@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Capture two cached appliance states with `holabrain.capture_snapshot` and compare
+  their status fields in Home Assistant diagnostics without contacting the cloud.
 - `scripts/fetch_lua_codecs.py` — a reverse-engineering utility (not part of the integration
   runtime) that downloads standard msmart per-model `.lua` protocol codecs from the public
   MSmartHome cloud, with interactive login and an `--all` catalogue sweep. Kept as a protocol

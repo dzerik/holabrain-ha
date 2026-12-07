@@ -28,13 +28,22 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 
 from .aiodollin import DollinError
 from .const import DOMAIN
+from .diagnostics import device_report
+from .snapshots import SNAPSHOT_SLOTS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,11 +52,14 @@ SERVICE_REFRESH_TOKEN = "refresh_token"
 SERVICE_SCAN_DEVICES = "scan_devices"
 SERVICE_RENAME_DEVICE = "rename_device"
 SERVICE_UNBIND_DEVICE = "unbind_device"
+SERVICE_CAPTURE_SNAPSHOT = "capture_snapshot"
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_DEVICE_ID = "device_id"
 ATTR_NAME = "name"
 ATTR_CONFIRM = "confirm"
+ATTR_SLOT = "slot"
+ATTR_LABEL = "label"
 
 _REFRESH_SCHEMA = vol.Schema(
     {
@@ -160,6 +172,29 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         await entry.runtime_data.coordinator.async_scan_devices()
 
+    async def _async_capture_snapshot(call: ServiceCall) -> ServiceResponse:
+        entry, thing_code = _target_appliance(hass, call)
+        coordinator = entry.runtime_data.coordinator
+        if thing_code not in coordinator.devices:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="snapshot_device_not_found"
+            )
+        slot = call.data[ATTR_SLOT]
+        label = call.data[ATTR_LABEL]
+        captured_at = dt_util.utcnow().isoformat()
+        coordinator.snapshots.capture(
+            thing_code,
+            slot,
+            {
+                **device_report(coordinator, thing_code),
+                "captured_at": captured_at,
+                "label": label,
+            },
+        )
+        if call.return_response:
+            return {"slot": slot, "captured_at": captured_at, "label": label}
+        return None
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_RENAME_DEVICE,
@@ -178,6 +213,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_CONFIRM, default=False): cv.boolean,
             }
         ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_CAPTURE_SNAPSHOT,
+        _async_capture_snapshot,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_DEVICE_ID): cv.string,
+                vol.Required(ATTR_SLOT): vol.In(SNAPSHOT_SLOTS),
+                vol.Optional(ATTR_LABEL, default=""): vol.All(str, vol.Length(max=80)),
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
 
@@ -208,11 +256,7 @@ def _target_entries(hass: HomeAssistant, call: ServiceCall) -> list:
 
 
 def _target_appliance(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, str]:
-    """Resolve the call's device to ``(config entry, appliance id)``.
-
-    These services act on one appliance, so an ambiguous target is refused rather than
-    applied to whichever entry happened to be first.
-    """
+    """Resolve the call's device to one loaded config entry and appliance id."""
     device_id = call.data[ATTR_DEVICE_ID]
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
@@ -230,9 +274,17 @@ def _target_appliance(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, str]
             translation_key="not_an_appliance",
             translation_placeholders={"device_id": device_id},
         )
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state is ConfigEntryState.LOADED and entry.entry_id in device.config_entries:
-            return entry, thing_code
-    raise ServiceValidationError(
-        translation_domain=DOMAIN, translation_key="account_not_loaded"
-    )
+    entries = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED and entry.entry_id in device.config_entries
+    ]
+    if not entries:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="account_not_loaded"
+        )
+    if len(entries) > 1:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="ambiguous_device_account"
+        )
+    return entries[0], thing_code

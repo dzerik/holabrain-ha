@@ -25,8 +25,10 @@ Each appliance block carries:
 - `device_type` and `category` — the category token (`0xE1`, …) and the category the
   integration resolved from it, plus `supported: false` when the category is not modelled yet;
 - `model` — the 8-character model code (`sn8`) and `firmware_version`;
-- `plugin_type`, `thing_protocol`, `online` — how the appliance is reached and whether the
-  cloud considers it reachable;
+- `plugin_type` and `thing_protocol` — how the appliance is reached;
+- `inventory_online` (also reported as `online`) — reachability from the account inventory.
+  `state_online` comes from the live status used by entities and is null when no status
+  has been cached;
 - `raw` — the account's own record for the appliance, redacted. This is the only place a
   field the integration does not model yet can show up, which is what makes it valuable for
   adding support;
@@ -34,7 +36,26 @@ Each appliance block carries:
   exist, and their parameters ([capabilities.md](capabilities.md));
 - `status` — every status key the appliance currently reports, with its raw value. The
   authoritative answer to "why does this sensor show that";
-- `staged` — values composed but not yet submitted (oven programme, dishwasher cycle).
+- `staged` — values composed but not yet submitted (oven programme, dishwasher cycle);
+- `snapshots` — the optional captures in slots `a` and `b`, and the changes between their
+  status fields.
+
+### Compare two states of one appliance
+
+1. In **Developer tools → Actions**, run **Capture diagnostic snapshot**
+   (`holabrain.capture_snapshot`). Select your appliance, use slot `a`, and optionally add
+   a label such as `idle` (up to 80 characters).
+2. Change a setting in the vendor app or start the action you want to observe. Wait for
+   the updated state to reach Home Assistant.
+3. Run **Capture diagnostic snapshot** again for the same appliance, this time in slot
+   `b`. Download diagnostics from the appliance's device page.
+
+The action reads Home Assistant's cache without asking the cloud for a refresh. It
+replaces the selected slot. Reloading the integration clears both captures, so download
+the diagnostics first. Both captures carry a UTC timestamp and the redacted appliance
+report as it was at capture time. In `snapshots.changes`, each changed status key has
+its value under `a` or `b` wherever it was present. A key with value `null` still appears
+under its slot. Comparison requires cached status in both captures.
 
 ### What is already removed
 
@@ -65,12 +86,14 @@ if you find something identifying that survives it, that is worth reporting on i
 
 ### Before you post
 
-Two things are deliberately kept and may still be yours to check:
+Check these fields before sharing:
 
 - **The appliance's name**, as you set it in the vendor app — "Kitchen dishwasher" is fine,
   a name containing a surname or an address is not. Rename it or edit the field out.
 - **Anything unusual in `raw`** if your account exposes fields this integration has never
   seen. Skim that section once; it is short.
+- **Snapshot labels** are copied from the text you enter. Use labels such as `idle` or
+  `running` and review them before posting the report.
 
 ## 2. Enable debug logs
 
