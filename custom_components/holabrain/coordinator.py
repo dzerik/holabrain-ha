@@ -32,7 +32,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, timedelta
 from ssl import SSLContext
 from typing import Any, cast
@@ -65,7 +65,7 @@ from .aiodollin import (
 from .aiodollin.api.catalog import DeviceCatalog
 from .aiodollin.api.statistics import PERIOD_MONTH, PERIOD_YEAR, ConsumptionReport
 from .aiodollin.const import MQTT_CHANNELS
-from .aiodollin.dto.state import push_fields
+from .aiodollin.dto.state import parse_online, push_fields
 from .aiodollin.transport.mqtt import MqttClient, MqttFrame
 from .aiodollin.transport.ssl import build_client_ssl_context
 from .conditions import resolve_state
@@ -77,13 +77,43 @@ from .const import (
     MODE_COOPERATIVE,
     MODE_EXCLUSIVE,
 )
-from .freshness import FrameReceipt, Freshness, PushChannel
+from .freshness import FrameReceipt, Freshness, OnlineSource, PushChannel, StateSource
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
 from .snapshots import SnapshotStore
 
 _PUSH_METADATA = frozenset(
     {"_raw", "_value", "hbt", "metadata", "retain", "timestamp", "ts", "will"}
 )
+
+
+@dataclass(slots=True)
+class _PolledState:
+    """Full HTTP state waiting to be published with the rest of the poll."""
+
+    state: DeviceState
+    received_at: datetime
+    online_source: OnlineSource
+    online_at: datetime
+    state_source: StateSource = "http"
+
+    def apply_push(
+        self,
+        attributes: dict[str, Any],
+        online: bool | None,
+        received_at: datetime,
+        *,
+        has_status: bool,
+    ) -> None:
+        # A queued frame can predate the HTTP response. At equal UTC timestamps,
+        # the order in which the coordinator accepted the observations wins.
+        if received_at < self.received_at:
+            return
+        self.state = self.state.apply_push_fields(attributes, online)
+        if has_status:
+            self.state_source = "mqtt"
+        if online is not None:
+            self.online_source = "mqtt"
+            self.online_at = received_at
 
 
 class _SnapshotContext:
@@ -174,6 +204,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.drafts: dict[str, dict[str, str]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
+        self._active_polls: dict[object, dict[str, _PolledState]] = {}
         self._mqtt: MqttClient | None = None
         self._mqtt_generation: object | None = None
         self._push_connected = False
@@ -488,7 +519,51 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
 
         await self._async_maybe_extend_token(explicit)
 
-        polled: dict[str, tuple[DeviceState, datetime]] = {}
+        poll_id = object()
+        polled: dict[str, _PolledState] = {}
+        self._active_polls[poll_id] = polled
+        try:
+            errors = await self._async_poll_devices(polled)
+        finally:
+            del self._active_polls[poll_id]
+
+        # Keep any push updates received for unpolled appliances while HTTP was in flight.
+        states = {code: state for code, state in (self.data or {}).items() if code in self.devices}
+        polled = {code: result for code, result in polled.items() if code in self.devices}
+        states.update({code: result.state for code, result in polled.items()})
+        if errors and errors >= len(self.devices):
+            self._failed_polls += 1
+            # A single failed cycle is normal: the cloud answers one query with an error
+            # several times a day. Reporting that as a failed update would flicker every
+            # entity to unavailable for a minute. A cloud that is *gone*, on the other hand,
+            # must be visible — keeping hours-old values while pretending everything is fine
+            # is how an automation ends up acting on a state from last night.
+            if self._failed_polls > POLL_FAILURE_GRACE or not states:
+                raise UpdateFailed(
+                    f"the cloud could not be reached for any appliance "
+                    f"({self._failed_polls} cycle(s) in a row)"
+                )
+            _LOGGER.debug(
+                "poll cycle %s of %s failed for every appliance; keeping the last known "
+                "state for now",
+                self._failed_polls,
+                POLL_FAILURE_GRACE,
+            )
+        else:
+            self._failed_polls = 0
+            self._async_fetch_consumption_once()
+        for code, result in polled.items():
+            self.freshness.apply_poll(
+                code,
+                state_source=result.state_source,
+                online_source=result.online_source,
+                online_at=result.online_at,
+            )
+        self._absorb_status_fields(states)
+        return states
+
+    async def _async_poll_devices(self, polled: dict[str, _PolledState]) -> int:
+        """Read each appliance, allowing MQTT deltas into completed device reads."""
         errors = 0
         for thing_code in tuple(self.devices):
             try:
@@ -527,38 +602,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 errors += 1
                 _LOGGER.debug("poll failed for %s: %s", thing_code, err)
             else:
-                polled[thing_code] = (state, dt_util.utcnow())
-
-        # Keep any push updates received for unpolled appliances while HTTP was in flight.
-        states = {code: state for code, state in (self.data or {}).items() if code in self.devices}
-        polled = {code: result for code, result in polled.items() if code in self.devices}
-        states.update({code: state for code, (state, _) in polled.items()})
-        if errors and errors >= len(self.devices):
-            self._failed_polls += 1
-            # A single failed cycle is normal: the cloud answers one query with an error
-            # several times a day. Reporting that as a failed update would flicker every
-            # entity to unavailable for a minute. A cloud that is *gone*, on the other hand,
-            # must be visible — keeping hours-old values while pretending everything is fine
-            # is how an automation ends up acting on a state from last night.
-            if self._failed_polls > POLL_FAILURE_GRACE or not states:
-                raise UpdateFailed(
-                    f"the cloud could not be reached for any appliance "
-                    f"({self._failed_polls} cycle(s) in a row)"
-                )
-            _LOGGER.debug(
-                "poll cycle %s of %s failed for every appliance; keeping the last known "
-                "state for now",
-                self._failed_polls,
-                POLL_FAILURE_GRACE,
-            )
-        else:
-            self._failed_polls = 0
-            self._async_fetch_consumption_once()
-        for code, (state, received_at) in polled.items():
-            explicit_online = state.online if state.attributes.get("online") is not None else None
-            self.freshness.record_poll(code, received_at, explicit_online)
-        self._absorb_status_fields(states)
-        return states
+                if thing_code not in self.devices:
+                    continue
+                received_at = dt_util.utcnow()
+                online = parse_online(state.attributes.get("online"))
+                source = "http_default" if online is None else "http"
+                polled[thing_code] = _PolledState(state, received_at, source, received_at)
+                self.freshness.record_poll(thing_code, received_at, online)
+        return errors
 
     @callback
     def _async_report_unsupported(self) -> None:
@@ -638,6 +689,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
             self.freshness.forget(thing_code)
+            for polled in self._active_polls.values():
+                polled.pop(thing_code, None)
             device = registry.async_get_device(identifiers={(DOMAIN, thing_code)})
             if device is None:
                 continue
@@ -927,23 +980,29 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         # Any frame from the active client, even a malformed one, confirms link traffic.
         self.freshness.last_frame = receipt
         self._connection_last_push = receipt.received_at
-        if thing_code is None or thing_code not in self.devices or not self.data:
+        if thing_code is None or thing_code not in self.devices:
             return
-        current = self.data.get(thing_code)
-        if current is None:
-            return
+        current = (self.data or {}).get(thing_code)
 
         payload = {key: value for key, value in frame.payload.items() if key not in _PUSH_METADATA}
         for group in ("status", "onlineChange"):
             if not isinstance(payload.get(group), dict):
                 payload.pop(group, None)
         fields, online = push_fields(payload)
+        fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
         has_status = channel == "dev" and bool(fields.keys() - {"online"})
         if has_status or online is not None:
-            self.freshness.record_push(thing_code, receipt, status=has_status, online=online)
+            self.freshness.record_push(
+                thing_code, receipt, status=has_status, online=online, applied=current is not None
+            )
             if not has_status:
                 # The will/heartbeat channels can still carry explicit availability.
                 fields = {"online": fields["online"]} if fields.get("online") is not None else {}
+            for polled in self._active_polls.values():
+                if result := polled.get(thing_code):
+                    result.apply_push(fields, online, receipt.received_at, has_status=has_status)
+            if current is None:
+                return
             updated = current.apply_push_fields(fields, online)
             if updated is not current:
                 self._absorb_status_fields({thing_code: updated})
@@ -951,7 +1010,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 self._note_snapshot_trigger(thing_code, current, updated)
         # A first poll that loses its session must not prevent the initial consumption
         # fetch forever when the appliance subsequently answers over push.
-        self._async_fetch_consumption_once()
+        if current is not None:
+            self._async_fetch_consumption_once()
 
     def _note_snapshot_trigger(
         self, thing_code: str, before: DeviceState, after: DeviceState

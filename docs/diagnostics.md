@@ -55,11 +55,12 @@ Appliance identifiers and full topics are omitted from frame metadata.
 | `last_poll_at` | Last successful HTTP status read for this appliance. |
 | `last_status_push_at`, `last_status_frame` | Receipt time and metadata for this appliance's most recent MQTT status frame. An online-only frame has its own provenance. |
 | `state_source` | The last source to update cached status fields. Values are `http`, `mqtt`, or `optimistic` for the local update after a command. An optimistic update leaves the last observed receipt times intact. |
-| `online_source`, `online_at` | Source and local time of the current status online flag. `http_default` means the HTTP response supplied no online value and the integration used its existing default. |
+| `online_source`, `online_at` | Source and local time of the current status online flag. `http_default` means the HTTP response supplied no usable online value and the integration used its existing default. |
 | `last_explicit_online` | Last online value supplied by the vendor, with its source and UTC receipt time. An HTTP default leaves this observation intact. |
 
-Receipt times come from Home Assistant's clock. A heartbeat can keep the connection healthy
-while an appliance's status remains unchanged. Freshness fields are diagnostic. Entity
+Receipt times come from Home Assistant's clock. The report can show a received MQTT status
+frame before the first full status is cached for that appliance. A heartbeat can keep the
+connection healthy while an appliance's status remains unchanged. Freshness fields are diagnostic. Entity
 availability still follows the cached online flag and the existing poll failure grace,
 with no universal status age limit.
 

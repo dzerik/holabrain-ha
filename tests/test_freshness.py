@@ -169,13 +169,15 @@ async def test_an_optimistic_command_does_not_refresh_observed_status(
     assert report["freshness"]["last_status_push_at"] is None
 
 
-async def test_poll_and_push_receipt_times_stay_distinct_during_an_overlapping_update(
+@pytest.mark.parametrize("mqtt_time", [PUSH_TIME, LATER_TIME])
+async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
     hass: HomeAssistant,
     cloud: FakeCloud,
     freezer,
     setup_integration,
     config_entry: MockConfigEntry,
     mqtt_spy: MqttSpy,
+    mqtt_time: str,
 ) -> None:
     cloud.add_lamp()
     freezer.move_to(POLL_TIME)
@@ -184,6 +186,7 @@ async def test_poll_and_push_receipt_times_stay_distinct_during_an_overlapping_u
     real_query = coordinator.client.devices.async_get_state
     waiting_for_lamp = asyncio.Event()
     resume_poll = asyncio.Event()
+    cloud.set_attr(DISHWASHER_CODE, totalWaterVol="2911")
 
     async def query(thing_code):
         if thing_code == LAMP_CODE:
@@ -197,7 +200,7 @@ async def test_poll_and_push_receipt_times_stay_distinct_during_an_overlapping_u
             group.create_task(coordinator.async_refresh_now())
             try:
                 await asyncio.wait_for(waiting_for_lamp.wait(), timeout=5)
-                freezer.move_to(LATER_TIME)
+                freezer.move_to(mqtt_time)
                 await hass.async_add_executor_job(
                     mqtt_spy.last.deliver, DEV_TOPIC, {"status": {"power": "0", "online": 0}}
                 )
@@ -206,13 +209,18 @@ async def test_poll_and_push_receipt_times_stay_distinct_during_an_overlapping_u
                 resume_poll.set()
 
     report = device_report(coordinator, DISHWASHER_CODE)
+    assert report["status"]["power"] == "0"
+    assert report["status"]["totalWaterVol"] == "2911"
+    assert report["state_online"] is False
+    assert report["freshness"]["state_source"] == "mqtt"
+    assert report["freshness"]["online_source"] == "mqtt"
     assert report["freshness"]["last_poll_at"] == PUSH_TIME
-    assert report["freshness"]["last_status_at"] == LATER_TIME
-    assert report["freshness"]["last_status_push_at"] == LATER_TIME
+    assert report["freshness"]["last_status_at"] == mqtt_time
+    assert report["freshness"]["last_status_push_at"] == mqtt_time
     assert report["freshness"]["last_explicit_online"] == {
         "source": "mqtt",
         "value": False,
-        "received_at": LATER_TIME,
+        "received_at": mqtt_time,
     }
 
 
@@ -224,6 +232,9 @@ async def test_poll_and_push_receipt_times_stay_distinct_during_an_overlapping_u
         (DEV_TOPIC, {"status": {}}),
         (DEV_TOPIC, {"status": "invalid"}),
         (DEV_TOPIC, {"timestamp": 12356, "status": {"online": None}}),
+        (DEV_TOPIC, {"status": {"timestamp": 12356}}),
+        (DEV_TOPIC, {"onlineChange": {"online": []}}),
+        (DEV_TOPIC, {"online": {"arbitrary": 0}}),
         (f"eu/eu_{DISHWASHER_CODE}/hbt", {"status": {"power": "0"}}),
         (f"eu/eu_{DISHWASHER_CODE}/will", {"status": {"power": "0"}}),
         (f"eu/eu_{DISHWASHER_CODE}/unexpected-private-topic", {"status": {"power": "0"}}),
@@ -245,12 +256,62 @@ async def test_link_only_frames_do_not_update_cached_status(
     await push(topic, payload)
     after = device_report(coordinator, DISHWASHER_CODE)
     assert after["status"] == before["status"]
+    assert after["state_online"] is True
+    assert after["freshness"]["last_explicit_online"] == before["freshness"]["last_explicit_online"]
     assert after["freshness"]["last_status_at"] == POLL_TIME
     assert after["freshness"]["last_status_push_at"] is None
     diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
     assert diagnostics["coordinator"]["last_push"] == PUSH_TIME
     assert "unexpected-private-topic" not in json.dumps(diagnostics)
     assert "another-account" not in json.dumps(diagnostics)
+
+
+async def test_status_received_before_the_first_http_snapshot_has_receipt_provenance(
+    cloud: FakeCloud,
+    freezer,
+    setup_integration,
+    config_entry: MockConfigEntry,
+    push,
+) -> None:
+    cloud.add_lamp()
+    del cloud.states[DISHWASHER_CODE]
+    freezer.move_to(POLL_TIME)
+    assert await setup_integration()
+    coordinator = config_entry.runtime_data.coordinator
+    assert device_report(coordinator, DISHWASHER_CODE)["status"] is None
+
+    freezer.move_to(PUSH_TIME)
+    await push(DEV_TOPIC, {"status": {"power": "0", "online": 0}})
+
+    report = device_report(coordinator, DISHWASHER_CODE)
+    assert report["status"] is None
+    assert report["state_online"] is None
+    freshness = report["freshness"]
+    assert freshness["state_source"] is None
+    assert freshness["online_source"] is None
+    assert freshness["last_poll_at"] is None
+    assert freshness["last_status_at"] == PUSH_TIME
+    assert freshness["last_status_push_at"] == PUSH_TIME
+    assert freshness["last_explicit_online"] == {
+        "source": "mqtt",
+        "value": False,
+        "received_at": PUSH_TIME,
+    }
+
+
+async def test_http_online_container_has_default_provenance(
+    cloud: FakeCloud,
+    freezer,
+    setup_integration,
+    config_entry: MockConfigEntry,
+) -> None:
+    cloud.set_attr(DISHWASHER_CODE, online=[])
+    freezer.move_to(POLL_TIME)
+    assert await setup_integration()
+    report = device_report(config_entry.runtime_data.coordinator, DISHWASHER_CODE)
+    assert report["state_online"] is True
+    assert report["freshness"]["online_source"] == "http_default"
+    assert report["freshness"]["last_explicit_online"] is None
 
 
 async def test_capture_keeps_redacted_frame_metadata_at_receive_time(

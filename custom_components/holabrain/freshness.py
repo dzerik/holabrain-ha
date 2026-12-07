@@ -50,13 +50,11 @@ class _DeviceFreshness:
     online_at: datetime | None = None
     last_explicit_online: OnlineObservation | None = None
 
-    def record_online(
-        self, source: Literal["http", "mqtt"], received_at: datetime, value: bool | None
+    def observe_online(
+        self, source: Literal["http", "mqtt"], received_at: datetime, value: bool
     ) -> None:
-        self.online_source = "http_default" if value is None else source
-        self.online_at = received_at
         previous = self.last_explicit_online
-        if value is not None and (previous is None or received_at >= previous.received_at):
+        if previous is None or received_at >= previous.received_at:
             self.last_explicit_online = OnlineObservation(source, value, received_at)
 
 
@@ -72,18 +70,42 @@ class Freshness:
     ) -> None:
         info = self._devices.setdefault(thing_code, _DeviceFreshness())
         info.last_poll_at = received_at
-        info.state_source = "http"
-        info.record_online("http", received_at, explicit_online)
+        if explicit_online is not None:
+            info.observe_online("http", received_at, explicit_online)
+
+    def apply_poll(
+        self,
+        thing_code: str,
+        *,
+        state_source: StateSource,
+        online_source: OnlineSource,
+        online_at: datetime,
+    ) -> None:
+        """Set provenance of the poll result after any newer push deltas have been merged."""
+        info = self._devices.setdefault(thing_code, _DeviceFreshness())
+        info.state_source = state_source
+        info.online_source = online_source
+        info.online_at = online_at
 
     def record_push(
-        self, thing_code: str, receipt: FrameReceipt, *, status: bool, online: bool | None
+        self,
+        thing_code: str,
+        receipt: FrameReceipt,
+        *,
+        status: bool,
+        online: bool | None,
+        applied: bool,
     ) -> None:
         info = self._devices.setdefault(thing_code, _DeviceFreshness())
         if status:
             info.last_status_frame = receipt
-            info.state_source = "mqtt"
+            if applied:
+                info.state_source = "mqtt"
         if online is not None:
-            info.record_online("mqtt", receipt.received_at, online)
+            info.observe_online("mqtt", receipt.received_at, online)
+            if applied:
+                info.online_source = "mqtt"
+                info.online_at = receipt.received_at
 
     def record_optimistic(
         self, thing_code: str, applied_at: datetime, *, updates_online: bool

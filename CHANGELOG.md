@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their status fields in Home Assistant diagnostics without contacting the cloud.
 - Show the actual MQTT connection state, when each appliance last reported status,
   and the source of its cached status and online flag in diagnostics and snapshots.
+- Preserve newer MQTT status and availability updates that arrive during an HTTP poll,
+  together with fields provided by the HTTP response.
 - `scripts/fetch_lua_codecs.py` — a reverse-engineering utility (not part of the integration
   runtime) that downloads standard msmart per-model `.lua` protocol codecs from the public
   MSmartHome cloud, with interactive login and an `--all` catalogue sweep. Kept as a protocol

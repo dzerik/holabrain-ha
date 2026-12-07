@@ -40,8 +40,8 @@ class DeviceState:
         if isinstance(fault, dict):
             for key, value in fault.items():
                 merged.setdefault(key, value)
-        online = _coerce_online(merged.get("online"), default=True)
-        return cls(thing_code, MappingProxyType(merged), online=online)
+        online = parse_online(merged.get("online"))
+        return cls(thing_code, MappingProxyType(merged), online=True if online is None else online)
 
     def get(self, key: str, default: Any = None) -> Any:
         return self.attributes.get(key, default)
@@ -65,19 +65,21 @@ def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
     online = None
     for key, value in payload.items():
         if key == "onlineChange" and isinstance(value, dict):
-            online = value.get("online")
-        elif isinstance(value, dict):
-            flat.update(value)
-        else:
+            online = parse_online(value.get("online"))
+        elif key == "online" or not isinstance(value, dict):
             flat[key] = value
-    if flat.get("online") is not None:
-        online = flat["online"]
-    return flat, _coerce_online(online, default=False) if online is not None else None
+        else:
+            flat.update(value)
+    flat_online = parse_online(flat.get("online"))
+    if flat_online is None:
+        flat.pop("online", None)
+    return flat, online if flat_online is None else flat_online
 
 
-def _coerce_online(value: Any, *, default: bool) -> bool:
-    if value is None:
-        return default
+def parse_online(value: Any) -> bool | None:
+    """Parse a vendor online scalar, or return None for an absent or malformed flag."""
     if isinstance(value, str):
         return value not in ("0", "", "false", "False")
-    return bool(value)
+    if isinstance(value, (bool, int, float)):
+        return bool(value)
+    return None
