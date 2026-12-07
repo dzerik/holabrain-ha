@@ -32,10 +32,10 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from ssl import SSLContext
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -89,33 +89,59 @@ _PUSH_METADATA = frozenset(
 
 
 @dataclass(slots=True)
-class _PolledState:
-    """Full HTTP state waiting to be published with the rest of the poll."""
+class _OrderedState:
+    """A full HTTP base plus the deltas accepted for each field since that read."""
 
     state: DeviceState
     received_at: datetime
     online_source: OnlineSource
     online_at: datetime
     state_source: StateSource = "http"
+    field_times: dict[str, datetime] = field(default_factory=dict)
+    state_at: datetime = field(init=False)
 
-    def apply_push(
+    def __post_init__(self) -> None:
+        self.state_at = self.received_at
+
+    def apply_delta(
         self,
         attributes: dict[str, Any],
         online: bool | None,
-        received_at: datetime,
+        at: datetime,
+        source: Literal["mqtt", "optimistic"],
         *,
-        has_status: bool,
+        latest_source: bool,
     ) -> None:
-        # A queued frame can predate the HTTP response. At equal UTC timestamps,
-        # the order in which the coordinator accepted the observations wins.
-        if received_at < self.received_at:
+        # HTTP replaces the entire state, including fields omitted from the response.
+        if at < self.received_at:
             return
-        self.state = self.state.apply_push_fields(attributes, online)
-        if has_status:
-            self.state_source = "mqtt"
-        if online is not None:
-            self.online_source = "mqtt"
-            self.online_at = received_at
+        accepted = {
+            key: value for key, value in attributes.items()
+            if key != "online" and at >= self.field_times.get(key, self.received_at)
+        }
+        self.field_times.update(dict.fromkeys(accepted, at))
+        if online is not None and at >= self.online_at:
+            self.online_source = source
+            self.online_at = at
+            if "online" in attributes:
+                accepted["online"] = attributes["online"]
+        else:
+            online = None
+        has_status = bool(accepted.keys() - {"online"})
+        if latest_source and at >= self.state_at and (
+            has_status or (online is not None and source == "optimistic")
+        ):
+            self.state_source = source
+            self.state_at = at
+        self.state = self.state.apply_push_fields(accepted, online)
+
+    def record_sources(self, freshness: Freshness) -> None:
+        freshness.apply_state(
+            self.state.thing_code,
+            state_source=self.state_source,
+            online_source=self.online_source,
+            online_at=self.online_at,
+        )
 
 
 class _SnapshotContext:
@@ -206,11 +232,12 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.drafts: dict[str, dict[str, str]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
-        self._active_polls: dict[object, dict[str, _PolledState]] = {}
+        self._published: dict[str, _OrderedState] = {}
+        self._active_polls: dict[object, dict[str, _OrderedState]] = {}
         self._mqtt: MqttClient | None = None
         self._mqtt_generation: object | None = None
         self._push_connected = False
-        self._connection_last_push: datetime | None = None
+        self._connection_receipts: dict[str, datetime] = {}
         self._closed = False
         self.push_certificate = PushCertificate(self)
         self._store: Store[dict[str, Any]] = Store(
@@ -341,9 +368,6 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         if added:
             await self._async_load_capabilities()
             _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
-        if added and self._mqtt is not None:
-            for thing_code in added:
-                self._mqtt.subscribe(self._client.push_topics(thing_code))
         self._async_report_unsupported()
         # Platforms build their entities from this inventory, so they have to be told the
         # moment it changes rather than waiting for the next status snapshot.
@@ -352,9 +376,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
 
     def _push_is_healthy(self) -> bool:
         """True while the push channel is delivering, so polling would add nothing."""
-        if not self.push_connected or self._connection_last_push is None or not self.data:
+        if not self.push_connected or not self._connection_receipts or not self.data:
             return False
-        return dt_util.utcnow() - self._connection_last_push < PUSH_SILENCE_LIMIT
+        return dt_util.utcnow() - max(self._connection_receipts.values()) < PUSH_SILENCE_LIMIT
 
     @property
     def catalog(self) -> DeviceCatalog:
@@ -502,14 +526,6 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         explicit = self._explicit_refresh
         self._explicit_refresh = False
-        self._consumption: dict[tuple[str, str], ConsumptionReport] = {}
-        # What the ecosystem calls each appliance type. Only ever used to describe an
-        # appliance to a human, so an empty catalogue degrades to the raw type code.
-        self._catalog = DeviceCatalog()
-        # Tied to the first successful poll rather than to setup: widening the capability
-        # profile reloads the entry, and a fetch done during the discarded setup would be
-        # lost with the coordinator that made it.
-        self._consumption_pending = True
         if not explicit:
             # With nothing cached yet the poll always runs, whatever the mode: setting the
             # integration up is itself the user asking for its data, and refusing here
@@ -518,6 +534,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 return dict(self.data)
             if self._push_is_healthy() and not self._snapshot_due:
                 return dict(self.data)
+        self._consumption: dict[tuple[str, str], ConsumptionReport] = {}
+        # What the ecosystem calls each appliance type. Only ever used to describe an
+        # appliance to a human, so an empty catalogue degrades to the raw type code.
+        self._catalog = DeviceCatalog()
+        # Tied to the first successful poll rather than to setup: widening the capability
+        # profile reloads the entry, and a fetch done during the discarded setup would be
+        # lost with the coordinator that made it.
+        self._consumption_pending = True
         # One snapshot settles every pending trigger; clear it before the request so a
         # failure does not leave the flag latched into a poll on every tick.
         self._snapshot_due = False
@@ -525,7 +549,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         await self._async_maybe_extend_token(explicit)
 
         poll_id = object()
-        polled: dict[str, _PolledState] = {}
+        polled: dict[str, _OrderedState] = {}
         self._active_polls[poll_id] = polled
         try:
             errors = await self._async_poll_devices(polled)
@@ -558,16 +582,12 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self._failed_polls = 0
             self._async_fetch_consumption_once()
         for code, result in polled.items():
-            self.freshness.apply_poll(
-                code,
-                state_source=result.state_source,
-                online_source=result.online_source,
-                online_at=result.online_at,
-            )
+            self._published[code] = result
+            result.record_sources(self.freshness)
         self._absorb_status_fields(states)
         return states
 
-    async def _async_poll_devices(self, polled: dict[str, _PolledState]) -> int:
+    async def _async_poll_devices(self, polled: dict[str, _OrderedState]) -> int:
         """Read each appliance, allowing MQTT deltas into completed device reads."""
         errors = 0
         for thing_code in tuple(self.devices):
@@ -612,7 +632,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 received_at = dt_util.utcnow()
                 online = parse_online(state.attributes.get("online"))
                 source = "http_default" if online is None else "http"
-                polled[thing_code] = _PolledState(state, received_at, source, received_at)
+                polled[thing_code] = _OrderedState(state, received_at, source, received_at)
                 self.freshness.record_poll(thing_code, received_at, online)
                 if handoff := self.push_certificate.handoff:
                     handoff.observe(thing_code, received_at, None, online=online is not None)
@@ -696,6 +716,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
             self.freshness.forget(thing_code)
+            self._published.pop(thing_code, None)
+            self._connection_receipts.pop(thing_code, None)
             if handoff := self.push_certificate.handoff:
                 handoff.forget(thing_code)
             for polled in self._active_polls.values():
@@ -713,18 +735,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     ) -> None:
         """Send a control instruction and optimistically reflect it locally."""
         await self._client.devices.async_send_instruction(thing_code, instruction)
-        current = (self.data or {}).get(thing_code)
-        # Structured payloads (e.g. a cook programme's step list) are not status attributes,
-        # so they are never folded into the local state — the next update reports the result.
-        if current is not None and all(isinstance(v, str) for v in instruction.values()):
-            patched = current.apply_push(dict(instruction))
-            if patched is not current and thing_code in self.devices:
+        # Structured payloads (e.g. a cook programme's step list) are not status attributes.
+        if thing_code in self.devices and all(isinstance(v, str) for v in instruction.values()):
+            attributes, online = push_fields(instruction)
+            if attributes or online is not None:
                 now = dt_util.utcnow()
-                updates_online = "online" in instruction
-                self.freshness.record_optimistic(thing_code, now, updates_online=updates_online)
                 if handoff := self.push_certificate.handoff:
-                    handoff.observe(thing_code, now, instruction, online=updates_online)
-            self.async_set_updated_data({**self.data, thing_code: patched})
+                    handoff.observe(thing_code, now, attributes, online=online is not None)
+                self._apply_delta(thing_code, now, attributes, online, "optimistic")
 
     # -- staged (draft) values ---------------------------------------------------------
     def draft(self, thing_code: str) -> dict[str, str]:
@@ -933,7 +951,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 and generation is handoff.generation
                 and generation is not self._mqtt_generation
             ):
-                if self._closed or handoff.incumbent_connected:
+                if self._closed:
                     return
                 code, receipt, fields, online = self._decode_push(frame)
                 if code not in self.devices or (not fields and online is None):
@@ -965,7 +983,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         previous, self._mqtt = self._mqtt, mqtt
         self._mqtt_generation = generation
         self._push_connected = mqtt is not None and mqtt.connected
-        self._connection_last_push = None
+        self._connection_receipts.clear()
         return previous
 
     @callback
@@ -980,20 +998,20 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     def _set_push_connected(self, connected: bool) -> None:
         self._push_connected = connected
         if not connected:
-            self._connection_last_push = None
+            self._connection_receipts.clear()
 
     @callback
     def _handle_push(self, frame: MqttFrame) -> None:
         code, receipt, fields, online = self._decode_push(frame)
-        self.freshness.last_frame = receipt
-        self._connection_last_push = receipt.received_at
+        self.freshness.record_link(receipt)
         if handoff := self.push_certificate.handoff:
             handoff.observe(code, receipt.received_at, fields, online=online is not None, mqtt=True)
         if code in self.devices:
+            self._record_connection_receipt(code, receipt)
             self.freshness.record_push(
                 code, receipt, status=bool(fields.keys() - {"online"}), online=online
             )
-            self._apply_push_delta(code, receipt, fields, online)
+            self._apply_delta(code, receipt.received_at, fields, online, "mqtt")
 
     def _decode_push(
         self, frame: MqttFrame
@@ -1018,8 +1036,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             if frame.code not in self.devices:
                 continue
             if frame.latest_link:
-                self.freshness.last_frame = frame.receipt
-            self._connection_last_push = frame.receipt.received_at
+                self.freshness.record_link(frame.receipt)
+            self._record_connection_receipt(frame.code, frame.receipt)
             self.freshness.record_push(
                 frame.code,
                 frame.receipt,
@@ -1027,46 +1045,45 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 online=frame.reported_online,
             )
             if frame.fields or frame.online is not None:
-                self._apply_push_delta(
+                self._apply_delta(
                     frame.code,
-                    frame.receipt,
+                    frame.receipt.received_at,
                     frame.fields,
                     frame.online,
+                    "mqtt",
                     latest_source=frame.latest_source,
                 )
 
-    def _apply_push_delta(
+    def _record_connection_receipt(self, code: str, receipt: FrameReceipt) -> None:
+        at = receipt.received_at
+        self._connection_receipts[code] = max(at, self._connection_receipts.get(code, at))
+
+    def _apply_delta(
         self,
         thing_code: str,
-        receipt: FrameReceipt,
+        at: datetime,
         fields: dict[str, Any],
         online: bool | None,
+        source: Literal["mqtt", "optimistic"],
         *,
         latest_source: bool = True,
     ) -> None:
-        current = (self.data or {}).get(thing_code)
-        has_status = bool(fields.keys() - {"online"})
-        if has_status or online is not None:
-            if current is not None:
-                self.freshness.apply_push(
-                    thing_code,
-                    receipt.received_at,
-                    status=has_status and latest_source,
-                    online=online is not None,
-                )
+        if fields or online is not None:
             for polled in self._active_polls.values():
                 if result := polled.get(thing_code):
-                    result.apply_push(
-                        fields, online, receipt.received_at, has_status=has_status and latest_source
-                    )
-            if current is None:
-                return
-            updated = current.apply_push_fields(fields, online)
-            if updated is not current:
-                self._absorb_status_fields({thing_code: updated})
-                self.async_set_updated_data({**self.data, thing_code: updated})
-                self._note_snapshot_trigger(thing_code, current, updated)
-        if current is not None:
+                    result.apply_delta(fields, online, at, source, latest_source=latest_source)
+            if published := self._published.get(thing_code):
+                before = published.state
+                published.apply_delta(fields, online, at, source, latest_source=latest_source)
+                published.record_sources(self.freshness)
+                updated = published.state
+                if updated is not before:
+                    if source == "mqtt":
+                        self._absorb_status_fields({thing_code: updated})
+                    self.async_set_updated_data({**self.data, thing_code: updated})
+                    if source == "mqtt":
+                        self._note_snapshot_trigger(thing_code, before, updated)
+        if source == "mqtt" and thing_code in self._published:
             self._async_fetch_consumption_once()
 
     def _note_snapshot_trigger(

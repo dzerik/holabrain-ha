@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.holabrain.const import DOMAIN
+from custom_components.holabrain.const import DOMAIN, MODE_COOPERATIVE
 from custom_components.holabrain.diagnostics import (
     async_get_config_entry_diagnostics,
     device_report,
@@ -169,8 +169,9 @@ async def test_an_optimistic_command_does_not_refresh_observed_status(
     assert report["freshness"]["last_status_push_at"] is None
 
 
+@pytest.mark.parametrize("command", [False, True])
 @pytest.mark.parametrize("mqtt_time", [PUSH_TIME, LATER_TIME])
-async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
+async def test_poll_merges_later_push_or_command_with_the_http_snapshot(
     hass: HomeAssistant,
     cloud: FakeCloud,
     freezer,
@@ -178,6 +179,7 @@ async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
     config_entry: MockConfigEntry,
     mqtt_spy: MqttSpy,
     mqtt_time: str,
+    command: bool,
 ) -> None:
     cloud.add_lamp()
     freezer.move_to(POLL_TIME)
@@ -201,9 +203,14 @@ async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
             try:
                 await asyncio.wait_for(waiting_for_lamp.wait(), timeout=5)
                 freezer.move_to(mqtt_time)
-                await hass.async_add_executor_job(
-                    mqtt_spy.last.deliver, DEV_TOPIC, {"status": {"power": "0", "online": 0}}
-                )
+                if command:
+                    await coordinator.async_send_instruction(
+                        DISHWASHER_CODE, {"power": "0", "online": "0"}
+                    )
+                else:
+                    await hass.async_add_executor_job(
+                        mqtt_spy.last.deliver, DEV_TOPIC, {"status": {"power": "0", "online": 0}}
+                    )
                 await asyncio.sleep(0)
             finally:
                 resume_poll.set()
@@ -212,9 +219,14 @@ async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
     assert report["status"]["power"] == "0"
     assert report["status"]["totalWaterVol"] == "2911"
     assert report["state_online"] is False
-    assert report["freshness"]["state_source"] == "mqtt"
-    assert report["freshness"]["online_source"] == "mqtt"
+    expected = "optimistic" if command else "mqtt"
+    assert report["freshness"]["state_source"] == expected
+    assert report["freshness"]["online_source"] == expected
+    assert report["freshness"]["online_at"] == mqtt_time
     assert report["freshness"]["last_poll_at"] == PUSH_TIME
+    if command:
+        assert report["freshness"]["last_status_push_at"] is None
+        return
     assert report["freshness"]["last_status_at"] == mqtt_time
     assert report["freshness"]["last_status_push_at"] == mqtt_time
     assert report["freshness"]["last_explicit_online"] == {
@@ -234,6 +246,7 @@ async def test_poll_merges_a_later_offline_push_with_the_http_snapshot(
         (DEV_TOPIC, {"timestamp": 12356, "status": {"online": None}}),
         (DEV_TOPIC, {"status": {"timestamp": 12356}}),
         (DEV_TOPIC, {"onlineChange": {"online": []}}),
+        (DEV_TOPIC, {"onlineChange": {"online": "unknown"}}),
         (DEV_TOPIC, {"online": {"arbitrary": 0}}),
         (f"eu/eu_{DISHWASHER_CODE}/hbt", {"status": {"power": "0"}}),
         (f"eu/eu_{DISHWASHER_CODE}/will", {"status": {"power": "0"}}),
@@ -299,13 +312,15 @@ async def test_status_received_before_the_first_http_snapshot_has_receipt_proven
     }
 
 
-async def test_http_online_container_has_default_provenance(
+@pytest.mark.parametrize("flag", [[], "unknown"])
+async def test_http_malformed_online_has_default_provenance(
+    flag,
     cloud: FakeCloud,
     freezer,
     setup_integration,
     config_entry: MockConfigEntry,
 ) -> None:
-    cloud.set_attr(DISHWASHER_CODE, online=[])
+    cloud.set_attr(DISHWASHER_CODE, online=flag)
     freezer.move_to(POLL_TIME)
     assert await setup_integration()
     report = device_report(config_entry.runtime_data.coordinator, DISHWASHER_CODE)
@@ -407,3 +422,62 @@ async def test_frames_and_link_events_queued_before_shutdown_are_discarded(
     assert coordinator.push_connected is False
     assert new_coordinator.last_push is None
     assert new_coordinator.push_connected is True
+
+
+@pytest.mark.parametrize("newer", ["http", "mqtt", "optimistic"])
+async def test_delayed_active_status_preserves_newer_values_and_provenance(
+    newer, freezer, setup_at_known_time, config_entry, cloud, push
+):
+    owner = config_entry.runtime_data.coordinator
+    freezer.move_to(LATER_TIME)
+    if newer == "http":
+        cloud.set_attr(DISHWASHER_CODE, power="1", online=1)
+        await owner.async_refresh_now()
+    elif newer == "mqtt":
+        await push(DEV_TOPIC, {"status": {"power": "1", "online": 1}})
+    else:
+        await owner.async_send_instruction(DISHWASHER_CODE, {"power": "1", "online": "1"})
+    freezer.move_to(PUSH_TIME)  # Receive time carried by a delayed Paho callback.
+    await push(DEV_TOPIC, {"status": {"power": "0", "online": 0, "earlier": "seen"}})
+    state = owner.data[DISHWASHER_CODE]
+    assert state.online and state.get("power") == "1"
+    assert state.get("earlier") == (None if newer == "http" else "seen")
+    fresh = owner.freshness.export(DISHWASHER_CODE)
+    assert fresh["state_source"] == newer and fresh["online_source"] == newer
+    assert fresh["last_status_push_at"] == (LATER_TIME if newer == "mqtt" else PUSH_TIME)
+    assert fresh["last_explicit_online"]["value"] is (newer != "optimistic")
+
+
+async def test_only_current_devices_can_suppress_polling(
+    freezer, setup_integration, config_entry, cloud, push
+):
+    cloud.add_lamp()
+    freezer.move_to(POLL_TIME)
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    retired = f"eu/eu_{LAMP_CODE}/hbt"
+    await push(retired, {})
+    assert owner._push_is_healthy()
+    cloud.devices = [d for d in cloud.devices if d["thingCode"] != LAMP_CODE]
+    await owner.async_scan_devices()
+    await push(retired, {})
+    await push("eu/eu_unknown/hbt", {})
+    assert not owner._push_is_healthy()
+    queries = cloud.calls(cloud.QUERY)
+    await owner.async_refresh()
+    assert cloud.calls(cloud.QUERY) == queries + 1
+    await push(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
+    await owner.async_refresh()
+    assert cloud.calls(cloud.QUERY) == queries + 1
+
+
+async def test_cooperative_heartbeat_after_scheduled_poll_leaves_account_idle(
+    setup_integration, config_entry, cloud, push
+):
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    await owner.async_set_mode(MODE_COOPERATIVE)
+    calls = len(cloud.requests)
+    await owner.async_refresh()
+    await push(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
+    assert len(cloud.requests) == calls

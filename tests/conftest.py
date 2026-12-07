@@ -519,6 +519,10 @@ class FakeMqttBroker:
             if self.on_subscribe is not None:
                 self.on_subscribe(self, topic)
 
+    def set_subscriptions(self, topics: set[str]) -> None:
+        self.subscriptions = [topic for topic in self.subscriptions if topic in topics]
+        self.subscribe(topics.difference(self.subscriptions))
+
     def disconnect(self) -> None:
         self.disconnect_calls += 1
         self.broker_disconnected()

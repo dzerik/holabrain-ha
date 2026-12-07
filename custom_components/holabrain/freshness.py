@@ -73,7 +73,7 @@ class Freshness:
         if explicit_online is not None:
             info.observe_online("http", received_at, explicit_online)
 
-    def apply_poll(
+    def apply_state(
         self,
         thing_code: str,
         *,
@@ -81,7 +81,7 @@ class Freshness:
         online_source: OnlineSource,
         online_at: datetime,
     ) -> None:
-        """Set provenance of the poll result after any newer push deltas have been merged."""
+        """Record the sources of the latest published state and online flag."""
         info = self._devices.setdefault(thing_code, _DeviceFreshness())
         info.state_source = state_source
         info.online_source = online_source
@@ -100,25 +100,9 @@ class Freshness:
         if online is not None:
             info.observe_online("mqtt", receipt.received_at, online)
 
-    def apply_push(
-        self, thing_code: str, received_at: datetime, *, status: bool, online: bool
-    ) -> None:
-        """Record the source only for values applied to the live state."""
-        info = self._devices.setdefault(thing_code, _DeviceFreshness())
-        if status:
-            info.state_source = "mqtt"
-        if online:
-            info.online_source = "mqtt"
-            info.online_at = received_at
-
-    def record_optimistic(
-        self, thing_code: str, applied_at: datetime, *, updates_online: bool
-    ) -> None:
-        info = self._devices.setdefault(thing_code, _DeviceFreshness())
-        info.state_source = "optimistic"
-        if updates_online:
-            info.online_source = "optimistic"
-            info.online_at = applied_at
+    def record_link(self, receipt: FrameReceipt) -> None:
+        if self.last_frame is None or receipt.received_at >= self.last_frame.received_at:
+            self.last_frame = receipt
 
     def forget(self, thing_code: str) -> None:
         """Discard receipts when the appliance leaves the inventory."""

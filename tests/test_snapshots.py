@@ -340,3 +340,12 @@ async def test_unloading_entry_clears_its_snapshots(
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     assert store.export(DISHWASHER_CODE) == {"a": None, "b": None, "changes": {}}
+
+
+def test_diff_distinguishes_json_booleans_from_numbers_at_any_depth():
+    store = SnapshotStore()
+    a = {"flag": False, "nested": [{"value": True}], "number": 2}
+    b = {"flag": 0, "nested": [{"value": 1}], "number": 2.0}
+    store.capture("unit", "a", {"status": a})
+    store.capture("unit", "b", {"status": b})
+    assert set(store.export("unit")["changes"]) == {"flag", "nested"}

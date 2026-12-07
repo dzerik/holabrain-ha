@@ -97,11 +97,31 @@ class MqttClient:
         if isinstance(topics, str):
             topics = [topics]
         with self._lock:
-            for topic in topics:
-                if topic not in self._subscriptions:
-                    self._subscriptions.add(topic)
-                    if self._connected:
-                        self._submit(topic)
+            self._add_subscriptions(topics)
+
+    def set_subscriptions(self, topics: set[str]) -> None:
+        """Synchronize the broker and reconnect list to the current inventory."""
+        with self._lock:
+            removed = self._subscriptions - topics
+            if removed:
+                self._subscriptions.difference_update(removed)
+                self._acknowledged.difference_update(removed)
+                self._rejected.difference_update(removed)
+                # Retired SUBACKs must not grant readiness after removal and re-add.
+                self._pending = {
+                    mid: topic for mid, topic in self._pending.items() if topic not in removed
+                }
+                if self._connected:
+                    for topic in removed:
+                        self._client.unsubscribe(topic)
+            self._add_subscriptions(topics)
+
+    def _add_subscriptions(self, topics: Iterable[str]) -> None:
+        for topic in topics:
+            if topic not in self._subscriptions:
+                self._subscriptions.add(topic)
+                if self._connected:
+                    self._submit(topic)
 
     def _submit(self, topic: str) -> None:
         # Keep the lock across submission and MID registration: Paho's network thread

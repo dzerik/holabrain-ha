@@ -79,21 +79,16 @@ class _Observation:
 
 
 class PushHandoff:
-    """Hold gap deltas until broker readiness, excluding fields superseded in the meantime."""
+    """Hold candidate deltas until broker readiness, excluding fields superseded in the meantime."""
 
-    def __init__(self, generation: object, incumbent: MqttClient | None) -> None:
+    def __init__(self, generation: object) -> None:
         self.generation = generation
-        self._incumbent = incumbent
         self._lock = Lock()
         self._frames: list[GapFrame] = []
         self._observations: deque[_Observation] = deque(maxlen=MAX_HANDOFF_FRAMES)
         self._discarded_until: datetime | None = None
         self._sealed = False
         self._overflow = False
-
-    @property
-    def incumbent_connected(self) -> bool:
-        return self._incumbent is not None and self._incumbent.connected
 
     def buffer(self, frame: GapFrame) -> bool:
         """Capture on Paho's thread before it can process the final SUBACK."""
@@ -160,6 +155,7 @@ class PushCertificate:
         self._task: asyncio.Task[None] | None = None
         self._changed = asyncio.Event()
         self.handoff: PushHandoff | None = None
+        self._candidate: MqttClient | None = None
 
     def diagnostics(self) -> dict[str, str | None]:
         deferred = self._owner.mode != MODE_EXCLUSIVE
@@ -171,7 +167,16 @@ class PushCertificate:
             "deferred_reason": "cooperative" if deferred else None,
         }
 
+    def _topics(self) -> set[str]:
+        return {
+            topic for code in self._owner.devices for topic in self._owner.client.push_topics(code)
+        }
+
     def inventory_changed(self) -> None:
+        topics = self._topics()
+        for client in (self._owner._mqtt, self._candidate):
+            if client is not None:
+                client.set_subscriptions(topics)
         self._changed.set()
 
     def _cancel_timer(self) -> None:
@@ -303,15 +308,16 @@ class PushCertificate:
             )
             if initial:
                 candidate.connect()
-                for code in owner.devices:
-                    candidate.subscribe(owner.client.push_topics(code))
+                candidate.set_subscriptions(self._topics())
                 activate()
             else:
-                self.handoff = PushHandoff(generation, owner._mqtt)
+                self.handoff = PushHandoff(generation)
+                self._candidate = candidate
                 await self._wait_for_subscriptions(candidate, activate)
                 owner._recover_push(recovered)
             self._record_success(validity, "started" if initial else "renewed")
         finally:
+            self._candidate = None
             self.handoff = None
             if not activated:
                 await self._executor(owner._retire_push, candidate, slot)
@@ -325,16 +331,13 @@ class PushCertificate:
         loop = owner.hass.loop
         candidate.set_readiness_callback(lambda: loop.call_soon_threadsafe(self._changed.set))
         try:
+            candidate.set_subscriptions(self._topics())
             candidate.connect()
             async with asyncio.timeout(READY_TIMEOUT):
                 while True:
                     self._changed.clear()
                     self._check_allowed(False)
-                    topics = {
-                        topic for code in owner.devices for topic in owner.client.push_topics(code)
-                    }
-                    candidate.subscribe(topics)
-                    if candidate.activate_if_subscribed(topics, activate):
+                    if candidate.activate_if_subscribed(self._topics(), activate):
                         return
                     await self._changed.wait()
         finally:

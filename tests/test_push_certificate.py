@@ -34,6 +34,7 @@ class Wire:
         self.connected = False
         self.closed = False
         self.topics = {}
+        self.unsubscribed = set()
         self.auto = False
 
     def tls_set_context(self, ctx):
@@ -59,6 +60,10 @@ class Wire:
         mid = len(self.topics) + 1
         self.topics[mid] = topic
         return MQTT_ERR_SUCCESS, mid
+
+    def unsubscribe(self, topic):
+        self.unsubscribed.add(topic)
+        return MQTT_ERR_SUCCESS, None
 
     def ack(self, mid, success=True):
         result = ReasonCode(PacketTypes.SUBACK, "Granted QoS 0" if success else "Unspecified error")
@@ -646,3 +651,103 @@ async def test_confirmed_receipt_survives_http_without_overwriting_more_recent_o
         assert explicit == {"source": "http", "value": True, "received_at": gap_time.isoformat()}
     else:
         assert explicit == {"source": "mqtt", "value": False, "received_at": gap_time.isoformat()}
+
+
+@pytest.mark.parametrize("incumbent_first", [False, True])
+async def test_overlapping_connections_preserve_single_cycle_completion(
+    incumbent_first, wires, freezer, hass, config_entry
+):
+    owner = config_entry.runtime_data.coordinator
+    brokers, started = wires
+    old = brokers[0]
+    old.deliver(DISHWASHER_CODE, {"washingState": "4"})
+    await hass.async_block_till_done()
+    renewal = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    dev_mid = next(mid for mid, topic in candidate.topics.items() if topic.endswith("/dev"))
+    candidate.ack(dev_mid)
+    final = {"washingState": "5", "online": 0}
+    with patch.object(owner, "async_request_refresh") as refresh:
+        candidate.deliver(DISHWASHER_CODE, final)
+        assert owner.data[DISHWASHER_CODE].get("washingState") == "4"
+        if incumbent_first:
+            old.deliver(DISHWASHER_CODE, final)
+            await hass.async_block_till_done()
+        for mid in candidate.topics.keys() - {dev_mid}:
+            candidate.ack(mid)
+        await renewal
+        old.deliver(DISHWASHER_CODE, final)
+        await hass.async_block_till_done()
+        assert owner.data[DISHWASHER_CODE].online is False
+        assert owner.data[DISHWASHER_CODE].get("washingState") == "5"
+        refresh.assert_awaited_once()
+
+
+async def test_inventory_removal_during_preparation_retires_both_topic_sets(
+    wires, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    cloud.add_lamp()
+    await owner.async_scan_devices()
+    brokers, started = wires
+    old = brokers[0]
+    renewal = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    original = dict(candidate.topics)
+    retired = set(owner.client.push_topics(LAMP_CODE))
+    cloud.devices = [d for d in cloud.devices if d["thingCode"] != LAMP_CODE]
+    await owner.async_scan_devices()
+    await asyncio.sleep(0)
+    try:
+        assert old.unsubscribed == candidate.unsubscribed == retired
+        old.disconnect()
+        before = set(old.topics)
+        old.connack()
+        assert {old.topics[mid] for mid in old.topics.keys() - before}.isdisjoint(retired)
+        for mid, topic in original.items():
+            if topic not in retired:
+                candidate.ack(mid)
+        await asyncio.wait_for(renewal, 2)
+        assert old.closed
+        candidate.disconnect()
+        before = set(candidate.topics)
+        candidate.connack()
+        assert {candidate.topics[mid] for mid in candidate.topics.keys() - before} == (
+            set(original.values()) - retired
+        )
+    finally:
+        if not renewal.done():
+            await owner.push_certificate.async_stop()
+
+
+async def test_retired_suback_cannot_confirm_readded_topics(wires, config_entry, cloud):
+    owner = config_entry.runtime_data.coordinator
+    cloud.add_lamp()
+    await owner.async_scan_devices()
+    brokers, started = wires
+    renewal = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    orig = set(candidate.topics)
+    cloud.devices = [d for d in cloud.devices if d["thingCode"] != LAMP_CODE]
+    await owner.async_scan_devices()
+    cloud.add_lamp()
+    await owner.async_scan_devices()
+    try:
+        for mid in orig:
+            candidate.ack(mid)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert owner.push_certificate.handoff is not None and not brokers[0].closed
+        for mid in candidate.topics.keys() - orig:
+            candidate.ack(mid)
+        await asyncio.wait_for(renewal, 2)
+        assert brokers[0].closed
+    finally:
+        if not renewal.done():
+            await owner.push_certificate.async_stop()

@@ -79,7 +79,7 @@ def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
 def parse_online(value: Any) -> bool | None:
     """Parse a vendor online scalar, or return None for an absent or malformed flag."""
     if isinstance(value, str):
-        return value not in ("0", "", "false", "False")
+        return {"true": True, "1": True, "false": False, "0": False}.get(value.strip().casefold())
     if isinstance(value, (bool, int, float)):
         return bool(value)
     return None

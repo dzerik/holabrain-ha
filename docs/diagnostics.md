@@ -59,19 +59,23 @@ Appliance identifiers and full topics are omitted from frame metadata.
 | `last_explicit_online` | Last online value supplied by the vendor, with its source and UTC receipt time. An HTTP default leaves this observation intact. |
 
 Receipt times come from Home Assistant's clock. The report can show a received MQTT status
-frame before the first full status is cached for that appliance. A heartbeat can keep the
-connection healthy while an appliance's status remains unchanged. Freshness fields are diagnostic. Entity
-availability still follows the cached online flag and the existing poll failure grace,
-with no universal status age limit.
+frame before the first full status is cached for that appliance. A heartbeat from any
+appliance in the current inventory can keep the connection healthy while its status stays
+unchanged. Traffic from removed or unknown appliances does not suppress recovery polling.
+Freshness fields are diagnostic. Entity availability still follows the cached online flag
+and the existing poll failure grace, with no universal status age limit.
 
 ### Check the MQTT certificate
 
 In the account report, `coordinator.push_certificate.expires_at` is the active client
 certificate's UTC expiry time. `last_attempt_at` records when setup or renewal last
-started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. A successful renewal means the broker accepted the new connection
-and acknowledged its subscriptions. If the previous connection was down, status received
-by the candidate during that handshake becomes visible after the switch. Newer accepted
-observations retain precedence. A newer HTTP snapshot can supply the current state while
+started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. On successful
+renewal the broker has accepted the new connection and acknowledged its subscriptions
+for the current inventory. Status and online changes received by the replacement during
+the handshake become eligible for publication at the switch, including while both clients
+are connected. A later MQTT update or confirmed command takes precedence for the fields
+it updates. A later full HTTP snapshot supersedes the earlier frame. Receipt order breaks
+ties in local UTC timestamps. The HTTP snapshot can supply the current state while
 diagnostics still show when MQTT delivered the last status or explicit online flag. The
 integration retries the handoff if more than 128 provisional frames accumulate or if a
 delayed frame predates the available observation history. Check `push_connected` for
@@ -97,7 +101,8 @@ replaces the selected slot. Reloading the integration clears both captures, so d
 the diagnostics first. Both captures carry a UTC timestamp and the redacted appliance
 report, including freshness, as it was at capture time. In `snapshots.changes`, each
 changed status key has its value under `a` or `b` wherever it was present. A key with
-value `null` still appears under its slot. Comparison requires cached status in both captures.
+value `null` still appears under its slot. Changes between booleans and numbers are
+reported even inside lists or objects. Comparison requires cached status in both captures.
 
 ### What is already removed
 

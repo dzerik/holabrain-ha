@@ -50,7 +50,9 @@ Switching takes effect immediately; no reload, and nothing is lost.
 
 Exclusive mode requests a new MQTT certificate before the active one expires. The
 integration keeps the old connection open until the broker accepts the replacement and
-acknowledges the subscriptions for all current appliances. If the attempt fails, Home
+acknowledges the subscriptions for all current appliances. An inventory scan updates both
+connections during renewal. At the switch, Home Assistant applies status received by the
+replacement and keeps newer updates to the same fields. If the attempt fails, Home
 Assistant discards the candidate and retries with a delay of one minute to one hour.
 Whether the provider invalidates the old certificate when it creates a new one still
 needs verification against the real cloud.

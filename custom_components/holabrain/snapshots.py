@@ -8,6 +8,21 @@ from typing import Any
 SNAPSHOT_SLOTS = ("a", "b")
 
 
+def _json_equal(left: Any, right: Any) -> bool:
+    """Compare JSON values recursively with distinct boolean and number types."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _json_equal(value, right[key]) for key, value in left.items()
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return left == right
+
+
 class SnapshotStore:
     """Keep independent copies of redacted observations for each appliance."""
 
@@ -32,7 +47,7 @@ class SnapshotStore:
         changes: dict[str, dict[str, Any]] = {}
         if before is not None and after is not None:
             for key in sorted(before.keys() | after.keys()):
-                if key in before and key in after and before[key] == after[key]:
+                if key in before and key in after and _json_equal(before[key], after[key]):
                     continue
                 changes[key] = {
                     slot: status[key]
