@@ -46,14 +46,27 @@ cooperative mode is to stop the *integration* from taking the session, not to st
 
 Switching takes effect immediately; no reload, and nothing is lost.
 
+### Renewing the push certificate
+
+Exclusive mode requests a new MQTT certificate before the active one expires. The
+integration keeps the old connection open until the broker accepts the replacement and
+acknowledges the subscriptions for all current appliances. If the attempt fails, Home
+Assistant discards the candidate and retries with a delay of one minute to one hour.
+Whether the provider invalidates the old certificate when it creates a new one still
+needs verification against the real cloud.
+
+In cooperative mode Home Assistant defers automatic renewal. To request a new certificate,
+reload the HolaBrain entry under **Settings → Devices & services**. Reloading may reclaim
+the account session. The account diagnostics show the certificate expiry and the result
+of the last attempt.
+
 ## What the integration does about it
 
 - **It stops needing the account at all while things are quiet.** Status arrives over the push
   channel, which authenticates with its own certificate and is completely unaffected by who
   owns the account session. While push is delivering — and an idle appliance still sends
-  heartbeats — the periodic poll is skipped, so Home Assistant makes **no account requests**
-  and cannot collide with the app. The account is only needed to send a command, to discover
-  new appliances, and if push goes silent.
+  heartbeats — the periodic status poll is skipped. Exclusive mode can also use the account
+  session for certificate renewal, consumption data and recovery when push goes silent.
 - **It reuses its session.** The token is stored, so restarting Home Assistant does not log
   you out of the app.
 - **It does not fight for the session.** When the app takes it over, the integration reclaims

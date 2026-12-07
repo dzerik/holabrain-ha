@@ -38,6 +38,7 @@ from custom_components.holabrain.const import (
     MODE_EXCLUSIVE,
 )
 from custom_components.holabrain.coordinator import HolabrainCoordinator
+from tests.certificate_material import material
 
 # --- device fixtures ---------------------------------------------------------------------
 # Shapes copied from real account payloads: the device list uses camelCase keys, reports
@@ -149,9 +150,10 @@ class FakeCloud:
         self.devices: list[dict[str, Any]] = []
         self.states: dict[str, dict[str, Any]] = {}
         self.capabilities: dict[str, list[Any]] = {}
+        cert, key = material(datetime(2000, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC))
         self.certificate: dict[str, Any] | None = {
-            "privateKey": "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n",
-            "certificatePem": "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n",
+            "privateKey": key,
+            "certificatePem": cert,
             "endpoint": "push.example.invalid",
             "port": 8883,
         }
@@ -600,11 +602,11 @@ def config_entry(hass: HomeAssistant, cloud: FakeCloud) -> MockConfigEntry:
 
 
 @pytest.fixture
-def patched_cloud(cloud: FakeCloud, mqtt_spy: MqttSpy):
+def patched_cloud(hass: HomeAssistant, cloud: FakeCloud, mqtt_spy: MqttSpy, tmp_path):
     """Route the integration's HTTP at the fake cloud and stub push + TLS.
 
     Only what must not happen in a test is replaced: real sockets (``MockTransport``), the
-    mutual-TLS push connection, and writing certificate material to the config directory.
+    mutual-TLS push connection. The real credential-slot writes go to a temporary directory.
     Everything between the HA platform and the wire is production code.
     """
 
@@ -626,11 +628,7 @@ def patched_cloud(cloud: FakeCloud, mqtt_spy: MqttSpy):
             "custom_components.holabrain.coordinator.build_client_ssl_context",
             return_value=MagicMock(name="ssl_context"),
         ),
-        patch.object(
-            HolabrainCoordinator,
-            "_write_cert_files",
-            lambda self, key_pem, cert_pem: ("cert.pem", "key.pem"),
-        ),
+        patch.object(hass.config, "config_dir", str(tmp_path)),
     ):
         yield cloud
 

@@ -136,6 +136,7 @@ async def async_get_config_entry_diagnostics(
             # Push health explains the two reports that look identical otherwise: stale
             # values because the channel died, and stale values because polling is off.
             "push_connected": coordinator.push_connected,
+            "push_certificate": coordinator.push_certificate.diagnostics(),
             "last_push": (
                 coordinator.last_push.isoformat() if coordinator.last_push else None
             ),

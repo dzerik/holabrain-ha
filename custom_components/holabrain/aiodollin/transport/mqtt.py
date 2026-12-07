@@ -14,6 +14,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Any
 
 from ..redact import redact_path
@@ -61,7 +62,13 @@ class MqttClient:
         self._on_disconnect = on_disconnect
         self._endpoint = endpoint
         self._port = port
-        self._subscriptions: list[str] = []
+        self._lock = Lock()
+        self._subscriptions: set[str] = set()
+        self._acknowledged: set[str] = set()
+        self._pending: dict[int, str] = {}
+        self._rejected: set[str] = set()
+        self._connection_failed = False
+        self._notify: Callable[[], None] | None = None
 
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -73,6 +80,7 @@ class MqttClient:
         self._client.on_message = self._handle_message
         self._client.on_connect = self._handle_connect
         self._client.on_disconnect = self._handle_disconnect
+        self._client.on_subscribe = self._handle_subscribe
 
     @property
     def connected(self) -> bool:
@@ -85,13 +93,54 @@ class MqttClient:
         self._client.loop_start()
 
     def subscribe(self, topics: str | Iterable[str]) -> None:
-        """Subscribe to one or more topics; remembered for re-subscribe on reconnect."""
+        """Remember each topic once. CONNACK submits any pre-connect subscriptions."""
         if isinstance(topics, str):
             topics = [topics]
-        for topic in topics:
-            if topic not in self._subscriptions:
-                self._subscriptions.append(topic)
-            self._client.subscribe(topic, qos=0)
+        with self._lock:
+            for topic in topics:
+                if topic not in self._subscriptions:
+                    self._subscriptions.add(topic)
+                    if self._connected:
+                        self._submit(topic)
+
+    def _submit(self, topic: str) -> None:
+        # Keep the lock across submission and MID registration: Paho's network thread
+        # can receive a SUBACK before subscribe() returns to the HA thread.
+        rc, mid = self._client.subscribe(topic, qos=0)
+        if rc == 0:
+            self._pending[mid] = topic
+        else:
+            self._rejected.add(topic)
+
+    def set_readiness_callback(self, notify: Callable[[], None] | None) -> None:
+        """Wake a candidate's owner when the broker changes its handshake state."""
+        with self._lock:
+            self._notify = notify
+
+    def activate_if_subscribed(self, required: set[str], activate: Callable[[], None]) -> bool:
+        """Activate synchronously while the broker state still satisfies the handoff."""
+        with self._lock:
+            if self._connection_failed or self._rejected & required:
+                raise ConnectionError("Broker rejected the connection or a required subscription")
+            if not self._connected or not required <= self._acknowledged:
+                return False
+            activate()
+            return True
+
+    def _handle_subscribe(
+        self, _client: Any, _userdata: Any, mid: int, reasons: list[Any], _properties: Any
+    ) -> None:
+        with self._lock:
+            topic = self._pending.pop(mid, None)
+            if topic is None:
+                return
+            # One filter per SUBSCRIBE, hence exactly one granted QoS or failure.
+            if len(reasons) == 1 and reasons[0] in (0, 1, 2):
+                self._acknowledged.add(topic)
+            else:
+                self._rejected.add(topic)
+            if self._notify is not None:
+                self._notify()
 
     def disconnect(self) -> None:
         """Say goodbye to the broker, then stop the network loop.
@@ -130,11 +179,17 @@ class MqttClient:
     def _handle_connect(
         self, client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None
     ) -> None:
-        self._connected = reason_code == 0
-        if self._connected:
-            # Subscriptions do not survive a broker drop.
-            for topic in self._subscriptions:
-                client.subscribe(topic, qos=0)
+        with self._lock:
+            self._connected = reason_code == 0
+            self._connection_failed = not self._connected
+            self._acknowledged.clear()
+            self._rejected.clear()
+            self._pending.clear()
+            if self._connected:
+                for topic in self._subscriptions:
+                    self._submit(topic)
+            if self._notify is not None:
+                self._notify()
         _LOGGER.debug("push connect result (%s)", reason_code)
         if self._on_connect is not None:
             self._on_connect(reason_code)
@@ -142,9 +197,11 @@ class MqttClient:
     def _handle_disconnect(
         self, _client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None
     ) -> None:
-        self._connected = False
-        # The poll takes over while push is down, so a silent drop looks like nothing more
-        # than slower updates — this is the line that says why.
+        with self._lock:
+            self._connected = False
+            self._connection_failed = True
+            if self._notify is not None:
+                self._notify()
         _LOGGER.debug("push disconnected (%s)", reason_code)
         if self._on_disconnect is not None:
             self._on_disconnect(reason_code)

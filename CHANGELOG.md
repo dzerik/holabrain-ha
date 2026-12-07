@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Renew the MQTT certificate in exclusive mode after checking the new broker connection
+  and subscriptions. Account diagnostics show certificate expiry, retry timing and
+  cooperative-mode deferral.
+
 - Capture two cached appliance states with `holabrain.capture_snapshot` and compare
   their status fields in Home Assistant diagnostics without contacting the cloud.
 - Show the actual MQTT connection state, when each appliance last reported status,

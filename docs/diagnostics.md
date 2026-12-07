@@ -64,6 +64,19 @@ connection healthy while an appliance's status remains unchanged. Freshness fiel
 availability still follows the cached online flag and the existing poll failure grace,
 with no universal status age limit.
 
+### Check the MQTT certificate
+
+In the account report, `coordinator.push_certificate.expires_at` is the active client
+certificate's UTC expiry time. `last_attempt_at` records when setup or renewal last
+started. `last_result` can be `started`, `renewed`, `failed`, `cancelled`, or
+`invalid_certificate`. A successful renewal means the broker accepted the new connection
+and acknowledged its subscriptions. Check `push_connected` for current link health.
+
+In exclusive mode, `next_attempt_at` gives the planned renewal or retry time. Cooperative
+mode reports `deferred_reason: cooperative` and leaves the next attempt empty. To obtain
+a fresh certificate manually, reload the HolaBrain entry under **Settings → Devices &
+services**. Reloading uses the account session and clears diagnostic snapshots.
+
 ### Compare two states of one appliance
 
 1. In **Developer tools → Actions**, run **Capture diagnostic snapshot**

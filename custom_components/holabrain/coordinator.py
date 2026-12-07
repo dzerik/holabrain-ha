@@ -54,6 +54,7 @@ from homeassistant.util import dt as dt_util
 from .aiodollin import (
     AuthError,
     CapabilityProfile,
+    Certificate,
     Device,
     DeviceState,
     DollinClient,
@@ -78,6 +79,7 @@ from .const import (
     MODE_EXCLUSIVE,
 )
 from .freshness import FrameReceipt, Freshness, OnlineSource, PushChannel, StateSource
+from .push import PushCertificate
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
 from .snapshots import SnapshotStore
 
@@ -210,6 +212,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self._push_connected = False
         self._connection_last_push: datetime | None = None
         self._closed = False
+        self.push_certificate = PushCertificate(self)
         self._store: Store[dict[str, Any]] = Store(
             hass,
             CAPABILITY_STORAGE_VERSION,
@@ -303,7 +306,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self._async_prune_registry()
         self._async_report_unsupported()
         await self._async_load_capabilities()
-        await self._async_start_push()
+        await self.push_certificate.async_start()
         self._unsub_revalidate = async_track_time_interval(
             self.hass, self._async_revalidate, CAPABILITY_REVALIDATE_INTERVAL
         )
@@ -330,6 +333,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         added = set(latest) - set(self.devices)
         removed = set(self.devices) - set(latest)
         self.devices = latest
+        self.push_certificate.inventory_changed()
         # Reconcile removals before any capability read can be cancelled.
         if removed:
             _LOGGER.info("%s appliance(s) are no longer bound to the account", len(removed))
@@ -420,6 +424,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.hass.config_entries.async_update_entry(
             self.config_entry, options={**self.config_entry.options, CONF_MODE: mode}
         )
+        await self.push_certificate.async_mode_changed()
         if mode == MODE_EXCLUSIVE:
             # Taking over means answering for the data straight away rather than waiting
             # for the next tick to notice the mode changed.
@@ -878,49 +883,22 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         await self._store.async_save(self._cache_snapshot())
 
     # -- push (MQTT) -------------------------------------------------------------------
-    async def _async_start_push(self) -> None:
-        mqtt: MqttClient | None = None
+    def _prepare_push_tls(self, certificate: Certificate, alternate: bool) -> SSLContext:
+        """Write only the candidate's credential slot. Called in an executor."""
+        cert_path, key_path = cert_file_paths(self.hass, self._entry.entry_id, alternate)
+        _write_private(key_path, certificate.private_key)
+        _write_private(cert_path, certificate.certificate_pem)
+        return build_client_ssl_context(cert_path, key_path)
+
+    def _retire_push(self, client: MqttClient | None, alternate: bool) -> None:
         try:
-            certificate = await self._client.certificates.async_create()
-            cert_path, key_path = await self.hass.async_add_executor_job(
-                self._write_cert_files, certificate.private_key, certificate.certificate_pem
-            )
-            ssl_context = await self.hass.async_add_executor_job(
-                build_client_ssl_context, cert_path, key_path
-            )
-            if self._closed:
-                return
-            generation = object()
-            mqtt = self._make_push_client(
-                endpoint=certificate.endpoint,
-                port=certificate.port,
-                client_id=f"holabrain-{self._entry.entry_id[:12]}",
-                ssl_context=ssl_context,
-                generation=generation,
-            )
-            self._activate_push(mqtt, generation)
-            mqtt.connect()
-            for thing_code in self.devices:
-                mqtt.subscribe(self._client.push_topics(thing_code))
-        except (DollinError, OSError) as err:
-            # Push is an optimization; fall back to polling if it cannot be established.
-            _LOGGER.warning("cloud push unavailable, using polling only: %s", err)
-            if mqtt is not None:
-                self._activate_push(None, None)
-                await self.hass.async_add_executor_job(mqtt.disconnect)
-
-    def _write_cert_files(self, key_pem: str, cert_pem: str) -> tuple[str, str]:
-        """Write the push client certificate to disk. Runs in an executor.
-
-        The private key is written with owner-only permissions and never through a plain
-        ``open()``: the default mode would leave it world-readable, and anything that can
-        read it can impersonate this installation on the push channel for as long as the
-        certificate is valid.
-        """
-        cert_path, key_path = cert_file_paths(self.hass, self._entry.entry_id)
-        _write_private(key_path, key_pem)
-        _write_private(cert_path, cert_pem)
-        return cert_path, key_path
+            if client is not None:
+                client.disconnect()
+        except Exception as err:
+            # A failed goodbye must not invalidate an already completed handoff.
+            _LOGGER.warning("Could not close the retired MQTT connection (%s)", type(err).__name__)
+        finally:
+            _remove_files(cert_file_paths(self.hass, self._entry.entry_id, alternate))
 
     def _make_push_client(
         self,
@@ -934,6 +912,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """Build a client whose events are scoped to a single connection generation."""
 
         def enqueue(handler: Callable[..., None], *args: Any) -> None:
+            # Drop overlap frames at receipt as well as dispatch: a queued candidate
+            # frame must not replay after the old connection already delivered it.
+            active = self._mqtt_generation
+            if self._closed or (active is not None and generation is not active):
+                return
             self.hass.loop.call_soon_threadsafe(
                 self._dispatch_push_event, generation, handler, *args
             )
@@ -1037,21 +1020,23 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 self.hass.async_create_task(self.async_fetch_consumption())
 
     async def async_shutdown(self) -> None:
-        """Tear down the push connection and the revalidation timer."""
+        """Invalidate callbacks and join renewal before removing active credentials."""
         self._closed = True
         mqtt = self._activate_push(None, None)
         self.snapshots.clear()
         if self._unsub_revalidate is not None:
             self._unsub_revalidate()
             self._unsub_revalidate = None
-        if mqtt is not None:
-            await self.hass.async_add_executor_job(mqtt.disconnect)
+        await self.push_certificate.async_close(mqtt)
         await super().async_shutdown()
 
 
-def cert_file_paths(hass: HomeAssistant, entry_id: str) -> tuple[str, str]:
-    """Where this entry's push client certificate and its key live."""
-    base = hass.config.path(".storage", f"{DOMAIN}_{entry_id}")
+def cert_file_paths(
+    hass: HomeAssistant, entry_id: str, alternate: bool = False
+) -> tuple[str, str]:
+    """The entry has two private slots so preparing a candidate never overwrites its peer."""
+    suffix = ".renewal" if alternate else ""
+    base = hass.config.path(".storage", f"{DOMAIN}_{entry_id}{suffix}")
     return f"{base}.crt", f"{base}.key"
 
 
@@ -1071,7 +1056,8 @@ async def async_cleanup_entry_storage(hass: HomeAssistant, entry_id: str) -> Non
         hass, CAPABILITY_STORAGE_VERSION, f"{CAPABILITY_STORAGE_KEY}_{entry_id}"
     )
     await store.async_remove()
-    await hass.async_add_executor_job(_remove_files, cert_file_paths(hass, entry_id))
+    paths = (*cert_file_paths(hass, entry_id), *cert_file_paths(hass, entry_id, True))
+    await hass.async_add_executor_job(_remove_files, paths)
 
 
 def _remove_files(paths: Iterable[str]) -> None:

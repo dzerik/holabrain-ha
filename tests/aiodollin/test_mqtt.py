@@ -30,6 +30,7 @@ class FakeMessage:
 def paho_client():
     """Replace paho's client class so no socket is opened."""
     client = MagicMock(name="paho_client")
+    client.subscribe.return_value = (0, 1)
     with patch("paho.mqtt.client.Client", return_value=client):
         yield client
 
@@ -138,3 +139,22 @@ def test_opt_in_frame_callback_receives_metadata_once(paho_client, freezer) -> N
     assert legacy == []
     with pytest.raises(FrozenInstanceError):
         frame.topic = "modified"
+
+
+def test_readiness_waits_for_matching_suback_after_each_connection(paho_client):
+    client = _build(paho_client, [])
+    topic = "eu/test/dev"
+    paho_client.subscribe.side_effect = [(0, 3), (0, 4)]
+    client.subscribe(topic)
+    assert not client.activate_if_subscribed({topic}, lambda: None)
+    client._handle_connect(paho_client, None, None, 0)
+    assert not client.activate_if_subscribed({topic}, lambda: None)
+    paho_client.on_subscribe(None, None, 9, [ReasonCode(PacketTypes.SUBACK, "Granted QoS 0")], None)
+    assert not client.activate_if_subscribed({topic}, lambda: None)
+    paho_client.on_subscribe(None, None, 3, [ReasonCode(PacketTypes.SUBACK, "Granted QoS 0")], None)
+    assert client.activate_if_subscribed({topic}, lambda: None)
+    client._handle_disconnect(paho_client, None, None, 0)
+    client._handle_connect(paho_client, None, None, 0)
+    assert not client.activate_if_subscribed({topic}, lambda: None)
+    paho_client.on_subscribe(None, None, 4, [ReasonCode(PacketTypes.SUBACK, "Granted QoS 0")], None)
+    assert client.activate_if_subscribed({topic}, lambda: None)
