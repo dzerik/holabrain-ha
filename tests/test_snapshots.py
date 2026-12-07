@@ -327,6 +327,7 @@ async def test_cancelled_inventory_scan_forgets_removed_appliance_snapshots(
     assert coordinator.snapshots.export(DISHWASHER_CODE) == {
         "a": None, "b": None, "changes": {},
     }
+    assert coordinator.freshness.export(DISHWASHER_CODE)["last_status_at"] is None
 
 
 async def test_unloading_entry_clears_its_snapshots(

@@ -8,18 +8,22 @@ like an idle appliance), and letting one malformed frame kill the network thread
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from custom_components.holabrain.aiodollin.transport.mqtt import MqttClient
 
 
 class FakeMessage:
-    def __init__(self, topic: str, payload: bytes) -> None:
+    def __init__(self, topic: str, payload: bytes, *, retain: bool = False) -> None:
         self.topic = topic
         self.payload = payload
+        self.retain = retain
 
 
 @pytest.fixture
@@ -92,3 +96,45 @@ def test_a_json_frame_that_is_not_an_object_is_wrapped_rather_than_dropped(
     client._handle_message(paho_client, None, FakeMessage("eu/eu_1/hbt", b"[1, 2]"))
 
     assert received == [("eu/eu_1/hbt", {"_value": [1, 2]})]
+
+
+def test_connected_tracks_the_broker_ack_and_disconnect(paho_client) -> None:
+    client = _build(paho_client, [])
+    client.connect()
+    assert client.connected is False
+
+    paho_client.on_connect(
+        paho_client, None, None, ReasonCode(PacketTypes.CONNACK, "Not authorized"), None
+    )
+    assert client.connected is False
+    paho_client.on_connect(
+        paho_client, None, None, ReasonCode(PacketTypes.CONNACK, "Success"), None
+    )
+    assert client.connected is True
+    paho_client.on_disconnect(paho_client, None, None, 0, None)
+    assert client.connected is False
+
+
+def test_opt_in_frame_callback_receives_metadata_once(paho_client, freezer) -> None:
+    received = []
+    legacy = []
+    client = MqttClient(
+        endpoint="broker.invalid",
+        port=8883,
+        client_id="holabrain-test",
+        ssl_context=MagicMock(name="ssl"),
+        on_message=lambda *args: legacy.append(args),
+        on_frame=received.append,
+    )
+    freezer.move_to("2026-01-02T03:04:05+00:00")
+    client._handle_message(
+        paho_client, None, FakeMessage("eu/eu_1/dev", b'{"power":"1"}', retain=True)
+    )
+    (frame,) = received
+    assert frame.topic == "eu/eu_1/dev"
+    assert frame.payload == {"power": "1"}
+    assert frame.retain is True
+    assert frame.received_at.isoformat() == "2026-01-02T03:04:05+00:00"
+    assert legacy == []
+    with pytest.raises(FrozenInstanceError):
+        frame.topic = "modified"

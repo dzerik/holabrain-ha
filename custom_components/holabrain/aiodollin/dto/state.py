@@ -47,28 +47,32 @@ class DeviceState:
         return self.attributes.get(key, default)
 
     def apply_push(self, payload: dict[str, Any]) -> DeviceState:
-        """Fold an MQTT push frame into a new state.
+        """Fold the decoded attributes and optional online flag into cached state."""
+        return self.apply_push_fields(*push_fields(payload))
 
-        Push frames wrap their content in a group key (``onlineChange``, ``status`` …). We
-        flatten one level of nesting so ``{"onlineChange": {"online": 1}}`` updates the
-        ``online`` flag and ``{"status": {"power": "1"}}`` updates ``power``. Scalar or
-        already-flat frames are merged as-is.
-        """
-        flat: dict[str, Any] = {}
-        online = self.online
-        for key, value in payload.items():
-            if key == "onlineChange" and isinstance(value, dict):
-                online = _coerce_online(value.get("online"), default=online)
-            elif isinstance(value, dict):
-                flat.update(value)
-            else:
-                flat[key] = value
-        if not flat and online == self.online:
+    def apply_push_fields(self, attributes: dict[str, Any], online: bool | None) -> DeviceState:
+        """Fold an already parsed delta into cached state."""
+        online = self.online if online is None else online
+        if not attributes and online == self.online:
             return self
-        if "online" in flat:
-            online = _coerce_online(flat["online"], default=online)
-        merged = {**self.attributes, **flat}
+        merged = {**self.attributes, **attributes}
         return replace(self, attributes=MappingProxyType(merged), online=online)
+
+
+def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
+    """Flatten one level of MQTT groups and return the explicit online flag, if any."""
+    flat: dict[str, Any] = {}
+    online = None
+    for key, value in payload.items():
+        if key == "onlineChange" and isinstance(value, dict):
+            online = value.get("online")
+        elif isinstance(value, dict):
+            flat.update(value)
+        else:
+            flat[key] = value
+    if flat.get("online") is not None:
+        online = flat["online"]
+    return flat, _coerce_online(online, default=False) if online is not None else None
 
 
 def _coerce_online(value: Any, *, default: bool) -> bool:

@@ -97,6 +97,7 @@ def device_report(coordinator: HolabrainCoordinator, thing_code: str) -> dict[st
             "online": device.online,
             "inventory_online": device.online,
             "state_online": state.online if state is not None else None,
+            "freshness": coordinator.freshness.export(thing_code),
             # The account record is the only place unmodelled metadata can show up.
             "raw": dict(device.metadata),
             "capabilities": profile.to_cache() if profile is not None else None,
@@ -119,6 +120,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return diagnostics for the account and every appliance on it."""
     coordinator = entry.runtime_data.coordinator
+    push_frame = coordinator.freshness.last_frame
     return {
         "entry": {
             "data": async_redact_data(dict(entry.data), TO_REDACT),
@@ -137,6 +139,7 @@ async def async_get_config_entry_diagnostics(
             "last_push": (
                 coordinator.last_push.isoformat() if coordinator.last_push else None
             ),
+            "last_push_frame": push_frame.export() if push_frame is not None else None,
             "device_count": len(coordinator.devices),
             "mode": coordinator.mode,
         },

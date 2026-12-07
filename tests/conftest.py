@@ -16,6 +16,7 @@ import hashlib
 import json
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -28,6 +29,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.holabrain.aiodollin import DollinClient, InMemoryTokenStore
 from custom_components.holabrain.aiodollin.auth.signer import encrypt_password
 from custom_components.holabrain.aiodollin.const import ENCRYPT_KEY
+from custom_components.holabrain.aiodollin.transport.mqtt import MqttFrame
 from custom_components.holabrain.const import (
     CONF_ACCOUNT,
     CONF_MODE,
@@ -478,19 +480,34 @@ class FakeMqttBroker:
         self.port: int = kwargs["port"]
         self.client_id: str = kwargs["client_id"]
         self.ssl_context = kwargs["ssl_context"]
-        self._on_message = kwargs["on_message"]
+        self._on_message = kwargs.get("on_message")
+        self._on_frame = kwargs.get("on_frame")
+        self._on_connect = kwargs.get("on_connect")
+        self._on_disconnect = kwargs.get("on_disconnect")
         self.subscriptions: list[str] = []
         self.connected = False
         self.connect_calls = 0
         self.disconnect_calls = 0
         self.connect_error: Exception | None = None
+        self.auto_connect = True
         self.on_subscribe: Callable[[FakeMqttBroker, str], None] | None = None
 
     def connect(self) -> None:
         self.connect_calls += 1
         if self.connect_error is not None:
             raise self.connect_error
+        if self.auto_connect:
+            self.broker_connected()
+
+    def broker_connected(self) -> None:
         self.connected = True
+        if self._on_connect is not None:
+            self._on_connect(0)
+
+    def broker_disconnected(self) -> None:
+        self.connected = False
+        if self._on_disconnect is not None:
+            self._on_disconnect(0)
 
     def subscribe(self, topics: str | Iterable[str]) -> None:
         if isinstance(topics, str):
@@ -502,11 +519,14 @@ class FakeMqttBroker:
 
     def disconnect(self) -> None:
         self.disconnect_calls += 1
-        self.connected = False
+        self.broker_disconnected()
 
-    def deliver(self, topic: str, payload: dict[str, Any]) -> None:
+    def deliver(self, topic: str, payload: dict[str, Any], *, retain: bool = False) -> None:
         """Hand a frame to the coordinator the way paho does — off the event loop thread."""
-        self._on_message(topic, payload)
+        if self._on_frame is not None:
+            self._on_frame(MqttFrame(topic, payload, retain, datetime.now(UTC)))
+        elif self._on_message is not None:
+            self._on_message(topic, payload)
 
 
 class MqttSpy:
@@ -516,6 +536,7 @@ class MqttSpy:
         self.instances: list[FakeMqttBroker] = []
         self.connect_error: Exception | None = None
         self.construct_error: Exception | None = None
+        self.auto_connect = True
         self.on_subscribe: Callable[[FakeMqttBroker, str], None] | None = None
 
     def __call__(self, **kwargs: Any) -> FakeMqttBroker:
@@ -523,6 +544,7 @@ class MqttSpy:
             raise self.construct_error
         broker = FakeMqttBroker(**kwargs)
         broker.connect_error = self.connect_error
+        broker.auto_connect = self.auto_connect
         broker.on_subscribe = self.on_subscribe
         self.instances.append(broker)
         return broker
