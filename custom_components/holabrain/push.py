@@ -39,6 +39,7 @@ class GapFrame:
     online: bool | None
     latest_link: bool = True
     latest_source: bool = True
+    fill_missing: bool = False
     reported_status: bool = field(init=False)
     reported_online: bool | None = field(init=False)
 
@@ -81,8 +82,9 @@ class _Observation:
 class PushHandoff:
     """Hold candidate deltas until broker readiness, excluding fields superseded in the meantime."""
 
-    def __init__(self, generation: object) -> None:
+    def __init__(self, generation: object, incumbent: MqttClient | None) -> None:
         self.generation = generation
+        self.incumbent = incumbent
         self._lock = Lock()
         self._frames: list[GapFrame] = []
         self._observations: deque[_Observation] = deque(maxlen=MAX_HANDOFF_FRAMES)
@@ -311,7 +313,7 @@ class PushCertificate:
                 candidate.set_subscriptions(self._topics())
                 activate()
             else:
-                self.handoff = PushHandoff(generation)
+                self.handoff = PushHandoff(generation, owner._mqtt)
                 self._candidate = candidate
                 await self._wait_for_subscriptions(candidate, activate)
                 owner._recover_push(recovered)

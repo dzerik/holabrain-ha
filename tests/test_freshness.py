@@ -6,6 +6,7 @@ import asyncio
 import json
 from unittest.mock import patch
 
+import httpx
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -481,3 +482,71 @@ async def test_cooperative_heartbeat_after_scheduled_poll_leaves_account_idle(
     await owner.async_refresh()
     await push(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
     assert len(cloud.requests) == calls
+
+
+@pytest.mark.parametrize("failure", ["cloud_error", "expired"])
+async def test_failed_automatic_poll_cannot_resume_account_io_after_mode_switch(
+    failure, setup_integration, config_entry, hass, cloud, monkeypatch, push
+):
+    if failure == "expired":
+        cloud.add_lamp()  # A second query or an auth retry would also spend the account.
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    started, release = asyncio.Event(), asyncio.Event()
+    real_send = httpx.AsyncClient.send
+    attempts = []
+
+    async def hold_first_query(client, request, **kwargs):
+        attempts.append(request.url.path)
+        if not started.is_set() and "/appliance/query/" in request.url.path:
+            started.set()
+            await release.wait()
+            code = 12001 if failure == "expired" else 99999
+            return httpx.Response(200, json={"code": code}, request=request)
+        return await real_send(client, request, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", hold_first_query)
+    polling = asyncio.create_task(owner.async_refresh())
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await owner.async_set_mode(MODE_COOPERATIVE)
+    finally:
+        release.set()
+        await polling
+    await push(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
+    await hass.async_block_till_done()
+    assert len(attempts) == 1
+    assert owner.data[DISHWASHER_CODE].online
+    await owner.async_refresh_now()
+    assert any("/statistics/" in path for path in attempts[1:])
+    assert any("/appliance/query/" in path for path in attempts[1:])
+
+
+async def test_switch_cancels_automatic_consumption_before_auth_retry(
+    setup_integration, config_entry, hass, cloud, monkeypatch, mqtt_spy
+):
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    started, release = asyncio.Event(), asyncio.Event()
+    real_send = httpx.AsyncClient.send
+    attempts = []
+
+    async def hold_first_report(client, request, **kwargs):
+        attempts.append(request.url.path)
+        if not started.is_set() and "/statistics/" in request.url.path:
+            started.set()
+            await release.wait()
+            return httpx.Response(200, json={"code": 12001}, request=request)
+        return await real_send(client, request, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", hold_first_report)
+    owner._consumption_pending = True
+    mqtt_spy.last.deliver(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        before = len(attempts)
+        await owner.async_set_mode(MODE_COOPERATIVE)
+    finally:
+        release.set()
+        await hass.async_block_till_done()
+    assert len(attempts) == before

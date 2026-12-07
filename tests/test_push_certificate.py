@@ -655,7 +655,7 @@ async def test_confirmed_receipt_survives_http_without_overwriting_more_recent_o
 
 @pytest.mark.parametrize("incumbent_first", [False, True])
 async def test_overlapping_connections_preserve_single_cycle_completion(
-    incumbent_first, wires, freezer, hass, config_entry
+    incumbent_first, freezer, wires, hass, config_entry
 ):
     owner = config_entry.runtime_data.coordinator
     brokers, started = wires
@@ -751,3 +751,100 @@ async def test_retired_suback_cannot_confirm_readded_topics(wires, config_entry,
     finally:
         if not renewal.done():
             await owner.push_certificate.async_stop()
+
+
+@pytest.mark.parametrize("disconnect_after_replay", [False, True])
+async def test_retained_snapshot_during_healthy_handoff(
+    disconnect_after_replay, freezer, wires, hass, config_entry
+):
+    owner = config_entry.runtime_data.coordinator
+    brokers, started = wires
+    old = brokers[0]
+    old.deliver(DISHWASHER_CODE, {"washingState": "4", "online": 1})
+    await hass.async_block_till_done()
+    assert owner.data[DISHWASHER_CODE].get("washingState") == "4"
+    renewal = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    replacement = brokers[1]
+    replacement.connack()
+    freezer.tick(timedelta(seconds=1))
+    with patch.object(owner, "async_request_refresh") as refresh:
+        replacement.deliver(
+            DISHWASHER_CODE, {"washingState": "5", "online": 0, "missing": "seen"}, retain=True
+        )
+        if disconnect_after_replay:
+            old.disconnect()
+            await hass.async_block_till_done()
+        for mid in replacement.topics:
+            replacement.ack(mid)
+        await renewal
+        await hass.async_block_till_done()
+        state = owner.data[DISHWASHER_CODE]
+        assert state.get("washingState") == "4" and state.online
+        assert state.get("missing") == "seen"
+        fresh = owner.freshness.export(DISHWASHER_CODE)
+        assert fresh["last_status_frame"]["retain"] is True
+        assert fresh["last_explicit_online"]["value"] is False
+        refresh.assert_not_awaited()
+
+
+async def test_retained_snapshot_keeps_http_default_online_in_healthy_handoff(
+    freezer, wires, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    cloud.states[DISHWASHER_CODE].pop("online", None)
+    await owner.async_refresh_now()
+    brokers, started = wires
+    renewal = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    freezer.tick(timedelta(seconds=1))
+    candidate.deliver(DISHWASHER_CODE, {"online": 0}, retain=True)
+    for mid in candidate.topics:
+        candidate.ack(mid)
+    await renewal
+    assert owner.data[DISHWASHER_CODE].online
+    assert owner.freshness.export(DISHWASHER_CODE)["online_source"] == "http_default"
+
+
+async def test_retained_replay_cannot_restore_published_field_omitted_from_pending_http(
+    freezer, wires, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    brokers, started = wires
+    cloud.add_lamp()
+    await owner.async_scan_devices()
+    brokers[0].deliver(DISHWASHER_CODE, {"washingState": "4"})
+    await hass.async_block_till_done()
+    cloud.states[DISHWASHER_CODE].pop("washingState")
+    first_read, release = asyncio.Event(), asyncio.Event()
+    real_query = owner.client.devices.async_get_state
+
+    async def hold_second(code):
+        if code == LAMP_CODE:
+            first_read.set()
+            await release.wait()
+        return await real_query(code)
+
+    with patch.object(owner.client.devices, "async_get_state", hold_second):
+        polling = asyncio.create_task(owner.async_refresh_now())
+        try:
+            await asyncio.wait_for(first_read.wait(), 2)
+            renewal = owner.push_certificate.request_renewal()
+            await asyncio.wait_for(started.wait(), 2)
+            candidate = brokers[1]
+            candidate.connack()
+            freezer.tick(timedelta(seconds=1))
+            candidate.deliver(
+                DISHWASHER_CODE, {"washingState": "5", "missing": "seen"}, retain=True
+            )
+            for mid in candidate.topics:
+                candidate.ack(mid)
+            await renewal
+            assert owner.data[DISHWASHER_CODE].get("washingState") == "4"
+        finally:
+            release.set()
+            await polling
+    assert "washingState" not in owner.data[DISHWASHER_CODE].attributes
+    assert owner.data[DISHWASHER_CODE].get("missing") == "seen"

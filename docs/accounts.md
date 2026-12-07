@@ -44,7 +44,9 @@ Your own actions are never withheld in either mode. Sending a command, pressing 
 now**, scanning for appliances — all of those work the same either way, because the point of
 cooperative mode is to stop the *integration* from taking the session, not to stop you.
 
-Switching takes effect immediately; no reload, and nothing is lost.
+Switching to cooperative mode stops an automatic poll or consumption fetch already in
+progress, including any pending retry or sign-in. The refresh button still requests a
+fresh reading and consumption figures. Switching modes takes effect without a reload.
 
 ### Renewing the push certificate
 

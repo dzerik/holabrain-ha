@@ -133,6 +133,7 @@ assert new_connection is not old_connection
 The three implementation tasks were committed on this branch in versions 0.20.0 through
 0.22.2. The 0.22.3 follow-up covers overlapping broker deliveries, late HTTP/MQTT and
 command updates, inventory subscription changes, JSON value types, online flag parsing,
-and cooperative heartbeat behavior. Verification used synthetic devices and local broker
-doubles. Certificate revocation on issuance and appliance Wi-Fi recovery still require
-a separate live rollout.
+and cooperative heartbeat behavior. Version 0.22.4 adds receipt-time protection for
+retained subscription replays and stops automatic account work on a switch to cooperative.
+Verification used synthetic devices and local broker doubles. Certificate revocation on
+issuance and appliance Wi-Fi recovery still require a separate live rollout.

@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove retired MQTT subscriptions on both connections during renewal. Only traffic from
   current appliances suppresses recovery polling. A skipped cooperative poll leaves the
   account idle when the next heartbeat arrives.
+- Preserve running cycles and availability when the replacement broker connection
+  receives an older retained message. During a healthy handoff the replay can fill
+  missing fields and its receipt remains visible in diagnostics.
+- Stop automatic polling, consumption requests and their sign-in retries when switching
+  to cooperative mode. Manual refresh remains available.
 - Distinguish boolean and numeric status values in snapshot comparisons. Recognize online
   flags with mixed case or surrounding whitespace and treat unrecognized strings as unknown.
 

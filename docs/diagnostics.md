@@ -73,10 +73,14 @@ started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. On
 renewal the broker has accepted the new connection and acknowledged its subscriptions
 for the current inventory. Status and online changes received by the replacement during
 the handshake become eligible for publication at the switch, including while both clients
-are connected. A later MQTT update or confirmed command takes precedence for the fields
-it updates. A later full HTTP snapshot supersedes the earlier frame. Receipt order breaks
-ties in local UTC timestamps. The HTTP snapshot can supply the current state while
-diagnostics still show when MQTT delivered the last status or explicit online flag. The
+are connected. The broker may replay an older retained message when the replacement
+subscribes. If the incumbent is connected and the appliance has cached state, that
+replay can supply missing fields only. The cached online flag stays authoritative, and
+the diagnostic receipt still records the retained message. A live MQTT update or
+confirmed command takes precedence for the fields it updates. A later full HTTP snapshot
+supersedes the earlier frame. Receipt order breaks ties in local UTC timestamps. The HTTP
+snapshot can supply the current state while diagnostics still show when MQTT delivered
+the last status or explicit online flag. The
 integration retries the handoff if more than 128 provisional frames accumulate or if a
 delayed frame predates the available observation history. Check `push_connected` for
 current link health.

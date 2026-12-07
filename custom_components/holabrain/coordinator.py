@@ -27,11 +27,12 @@ set is rebuilt.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import os
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from ssl import SSLContext
@@ -111,10 +112,18 @@ class _OrderedState:
         source: Literal["mqtt", "optimistic"],
         *,
         latest_source: bool,
+        fill_missing: bool,
     ) -> None:
         # HTTP replaces the entire state, including fields omitted from the response.
         if at < self.received_at:
             return
+        if fill_missing:
+            # A retained replay received during overlap can complete a partial map.
+            # The broker does not say when it originally stored those values.
+            attributes = {
+                key: value for key, value in attributes.items() if key not in self.state.attributes
+            }
+            online = None
         accepted = {
             key: value for key, value in attributes.items()
             if key != "online" and at >= self.field_times.get(key, self.received_at)
@@ -233,6 +242,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
         self._published: dict[str, _OrderedState] = {}
+        self._exclusive_tasks: set[asyncio.Task[Any]] = set()
         self._active_polls: dict[object, dict[str, _OrderedState]] = {}
         self._mqtt: MqttClient | None = None
         self._mqtt_generation: object | None = None
@@ -389,18 +399,29 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """The last consumption report fetched for a device, if any."""
         return self._consumption.get((thing_code, period))
 
-    @callback
-    def _async_fetch_consumption_once(self) -> None:
-        """Take the consumption figures the first time the account answers at all.
+    def _start_exclusive_task[T](self, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+        """Keep automatic account work cancellable, including retries inside the client."""
+        task = self.hass.async_create_task(work, eager_start=False)
+        self._exclusive_tasks.add(task)
+        task.add_done_callback(self._exclusive_tasks.discard)
+        return task
 
-        Scheduled rather than awaited: a slow statistics reply must not hold up the status
-        the platforms are waiting for. Both modes allow this one fetch — starting the
-        integration is the user asking for its data.
-        """
-        if not self._consumption_pending:
+    def _cancel_exclusive_tasks(self) -> tuple[asyncio.Task[Any], ...]:
+        tasks = tuple(self._exclusive_tasks)
+        for task in tasks:
+            task.cancel()
+        return tasks
+
+    @callback
+    def _async_fetch_consumption_once(self, *, setup: bool = False) -> None:
+        """Fetch pending reports during user-initiated setup or exclusive monitoring."""
+        if not self._consumption_pending or (not setup and self.mode != MODE_EXCLUSIVE):
             return
         self._consumption_pending = False
-        self.hass.async_create_task(self.async_fetch_consumption())
+        if setup:
+            self.hass.async_create_task(self.async_fetch_consumption())
+        else:
+            self._start_exclusive_task(self.async_fetch_consumption())
 
     async def async_fetch_consumption(self) -> None:
         """Refresh the consumption reports for every metering appliance.
@@ -448,7 +469,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.hass.config_entries.async_update_entry(
             self.config_entry, options={**self.config_entry.options, CONF_MODE: mode}
         )
+        # Cancel before yielding, so an in-flight response cannot start a login or retry.
+        cancelled = self._cancel_exclusive_tasks() if mode == MODE_COOPERATIVE else ()
         await self.push_certificate.async_mode_changed()
+        if cancelled:
+            await asyncio.gather(*cancelled, return_exceptions=True)
         if mode == MODE_EXCLUSIVE:
             # Taking over means answering for the data straight away rather than waiting
             # for the next tick to notice the mode changed.
@@ -526,11 +551,12 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         explicit = self._explicit_refresh
         self._explicit_refresh = False
+        setup = self.data is None
         if not explicit:
             # With nothing cached yet the poll always runs, whatever the mode: setting the
             # integration up is itself the user asking for its data, and refusing here
             # would leave every entity unknown with no way to find out why.
-            if self.data and self.mode == MODE_COOPERATIVE:
+            if not setup and self.mode == MODE_COOPERATIVE:
                 return dict(self.data)
             if self._push_is_healthy() and not self._snapshot_due:
                 return dict(self.data)
@@ -546,13 +572,24 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         # failure does not leave the flag latched into a poll on every tick.
         self._snapshot_due = False
 
-        await self._async_maybe_extend_token(explicit)
-
         poll_id = object()
         polled: dict[str, _OrderedState] = {}
         self._active_polls[poll_id] = polled
         try:
-            errors = await self._async_poll_devices(polled)
+            read = self._async_poll_devices(polled, explicit=explicit)
+            if explicit or setup:  # Setup and user refresh authorize their own I/O.
+                errors = await read
+            else:
+                task = self._start_exclusive_task(read)
+                try:
+                    errors = await task
+                except asyncio.CancelledError:
+                    if self._closed or asyncio.current_task().cancelling():
+                        raise
+                    # A mode switch stopped the background poll. Publish completed reads.
+                    if not polled:
+                        return dict(self.data)
+                    errors = 0
         finally:
             del self._active_polls[poll_id]
 
@@ -580,15 +617,18 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             )
         else:
             self._failed_polls = 0
-            self._async_fetch_consumption_once()
+            self._async_fetch_consumption_once(setup=setup)
         for code, result in polled.items():
             self._published[code] = result
             result.record_sources(self.freshness)
         self._absorb_status_fields(states)
         return states
 
-    async def _async_poll_devices(self, polled: dict[str, _OrderedState]) -> int:
+    async def _async_poll_devices(
+        self, polled: dict[str, _OrderedState], *, explicit: bool
+    ) -> int:
         """Read each appliance, allowing MQTT deltas into completed device reads."""
+        await self._async_maybe_extend_token(explicit)
         errors = 0
         for thing_code in tuple(self.devices):
             try:
@@ -956,11 +996,24 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 code, receipt, fields, online = self._decode_push(frame)
                 if code not in self.devices or (not fields and online is None):
                     return
-                if not handoff.buffer(GapFrame(code, receipt, fields, online)):
+                delta = GapFrame(code, receipt, fields, online)
+                if frame.retain and handoff.incumbent is not None and handoff.incumbent.connected:
+                    # Freeze the published field set now. A disconnect or pending HTTP
+                    # read omitting a known field cannot turn this replay into a live update.
+                    baseline = self._published.get(code)
+                    if baseline is not None:
+                        known = baseline.state.attributes
+                        delta.fill_missing = True
+                        delta.fields = {
+                            key: value for key, value in fields.items()
+                            if key != "online" and key not in known
+                        }
+                        delta.online = None
+                if not handoff.buffer(delta):
                     # Sealing and activation run together on HA's loop. A concurrent
                     # frame is safe to dispatch once that loop checks the new token.
                     self.hass.loop.call_soon_threadsafe(
-                        self._dispatch_push_event, generation, self._handle_push, frame
+                        self._dispatch_push_event, generation, self._recover_push, [delta]
                     )
                 return
             enqueue(self._handle_push, frame)
@@ -1052,6 +1105,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     frame.online,
                     "mqtt",
                     latest_source=frame.latest_source,
+                    fill_missing=frame.fill_missing,
                 )
 
     def _record_connection_receipt(self, code: str, receipt: FrameReceipt) -> None:
@@ -1067,14 +1121,21 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         source: Literal["mqtt", "optimistic"],
         *,
         latest_source: bool = True,
+        fill_missing: bool = False,
     ) -> None:
         if fields or online is not None:
             for polled in self._active_polls.values():
                 if result := polled.get(thing_code):
-                    result.apply_delta(fields, online, at, source, latest_source=latest_source)
+                    result.apply_delta(
+                        fields, online, at, source,
+                        latest_source=latest_source, fill_missing=fill_missing,
+                    )
             if published := self._published.get(thing_code):
                 before = published.state
-                published.apply_delta(fields, online, at, source, latest_source=latest_source)
+                published.apply_delta(
+                    fields, online, at, source,
+                    latest_source=latest_source, fill_missing=fill_missing,
+                )
                 published.record_sources(self.freshness)
                 updated = published.state
                 if updated is not before:
@@ -1107,17 +1168,20 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 # the one moment a request buys something. Cooperative mode still declines:
                 # the user asked for the account to be left alone, and a stale total is a
                 # smaller price than an app that keeps signing out.
-                self.hass.async_create_task(self.async_fetch_consumption())
+                self._start_exclusive_task(self.async_fetch_consumption())
 
     async def async_shutdown(self) -> None:
         """Invalidate callbacks and join renewal before removing active credentials."""
         self._closed = True
+        cancelled = self._cancel_exclusive_tasks()
         mqtt = self._activate_push(None, None)
         self.snapshots.clear()
         if self._unsub_revalidate is not None:
             self._unsub_revalidate()
             self._unsub_revalidate = None
         await self.push_certificate.async_close(mqtt)
+        if cancelled:
+            await asyncio.gather(*cancelled, return_exceptions=True)
         await super().async_shutdown()
 
 

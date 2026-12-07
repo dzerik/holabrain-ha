@@ -1,6 +1,6 @@
 [project]
 name = "holabrain-ha"
-version = "0.22.3"
+version = "0.22.4"
 description = "Home Assistant integration for HolaBrain smart-home appliances (cloud)."
 readme = "README.md"
 requires-python = ">=3.12"
