@@ -79,7 +79,7 @@ from .const import (
     MODE_EXCLUSIVE,
 )
 from .freshness import FrameReceipt, Freshness, OnlineSource, PushChannel, StateSource
-from .push import PushCertificate
+from .push import GapFrame, PushCertificate
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
 from .snapshots import SnapshotStore
 
@@ -614,6 +614,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 source = "http_default" if online is None else "http"
                 polled[thing_code] = _PolledState(state, received_at, source, received_at)
                 self.freshness.record_poll(thing_code, received_at, online)
+                if handoff := self.push_certificate.handoff:
+                    handoff.observe(thing_code, received_at, None, online=True)
         return errors
 
     @callback
@@ -694,6 +696,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
             self.freshness.forget(thing_code)
+            if handoff := self.push_certificate.handoff:
+                handoff.forget(thing_code)
             for polled in self._active_polls.values():
                 polled.pop(thing_code, None)
             device = registry.async_get_device(identifiers={(DOMAIN, thing_code)})
@@ -715,9 +719,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         if current is not None and all(isinstance(v, str) for v in instruction.values()):
             patched = current.apply_push(dict(instruction))
             if patched is not current and thing_code in self.devices:
-                self.freshness.record_optimistic(
-                    thing_code, dt_util.utcnow(), updates_online="online" in instruction
-                )
+                now = dt_util.utcnow()
+                updates_online = "online" in instruction
+                self.freshness.record_optimistic(thing_code, now, updates_online=updates_online)
+                if handoff := self.push_certificate.handoff:
+                    handoff.observe(thing_code, now, instruction, online=updates_online)
             self.async_set_updated_data({**self.data, thing_code: patched})
 
     # -- staged (draft) values ---------------------------------------------------------
@@ -912,8 +918,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """Build a client whose events are scoped to a single connection generation."""
 
         def enqueue(handler: Callable[..., None], *args: Any) -> None:
-            # Drop overlap frames at receipt as well as dispatch: a queued candidate
-            # frame must not replay after the old connection already delivered it.
+            # A queued event can outlive the connection that produced it.
             active = self._mqtt_generation
             if self._closed or (active is not None and generation is not active):
                 return
@@ -921,12 +926,33 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 self._dispatch_push_event, generation, handler, *args
             )
 
+        def receive(frame: MqttFrame) -> None:
+            handoff = self.push_certificate.handoff
+            if (
+                handoff is not None
+                and generation is handoff.generation
+                and generation is not self._mqtt_generation
+            ):
+                if self._closed or handoff.incumbent_connected:
+                    return
+                code, receipt, fields, online = self._decode_push(frame)
+                if code not in self.devices or (not fields and online is None):
+                    return
+                if not handoff.buffer(GapFrame(code, receipt, fields, online)):
+                    # Sealing and activation run together on HA's loop. A concurrent
+                    # frame is safe to dispatch once that loop checks the new token.
+                    self.hass.loop.call_soon_threadsafe(
+                        self._dispatch_push_event, generation, self._handle_push, frame
+                    )
+                return
+            enqueue(self._handle_push, frame)
+
         return MqttClient(
             endpoint=endpoint,
             port=port,
             client_id=client_id,
             ssl_context=ssl_context,
-            on_frame=lambda frame: enqueue(self._handle_push, frame),
+            on_frame=receive,
             on_connect=lambda reason: enqueue(self._set_push_connected, reason == 0),
             on_disconnect=lambda _reason: enqueue(self._set_push_connected, False),
         )
@@ -958,32 +984,74 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
 
     @callback
     def _handle_push(self, frame: MqttFrame) -> None:
-        thing_code, channel = _push_address(frame.topic, self._client.region)
-        receipt = FrameReceipt(channel, frame.retain, frame.received_at)
-        # Any frame from the active client, even a malformed one, confirms link traffic.
+        code, receipt, fields, online = self._decode_push(frame)
         self.freshness.last_frame = receipt
         self._connection_last_push = receipt.received_at
-        if thing_code is None or thing_code not in self.devices:
-            return
-        current = (self.data or {}).get(thing_code)
+        if handoff := self.push_certificate.handoff:
+            handoff.observe(code, receipt.received_at, fields, online=online is not None, mqtt=True)
+        if code in self.devices:
+            self._apply_push_delta(code, receipt, fields, online)
 
+    def _decode_push(
+        self, frame: MqttFrame
+    ) -> tuple[str | None, FrameReceipt, dict[str, Any], bool | None]:
+        code, channel = _push_address(frame.topic, self._client.region)
+        receipt = FrameReceipt(channel, frame.retain, frame.received_at)
+        if code is None:
+            return None, receipt, {}, None
         payload = {key: value for key, value in frame.payload.items() if key not in _PUSH_METADATA}
         for group in ("status", "onlineChange"):
             if not isinstance(payload.get(group), dict):
                 payload.pop(group, None)
         fields, online = push_fields(payload)
-        fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
-        has_status = channel == "dev" and bool(fields.keys() - {"online"})
+        if channel == "dev":
+            fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
+        else:
+            fields = {"online": fields["online"]} if "online" in fields else {}
+        return code, receipt, fields, online
+
+    def _recover_push(self, frames: list[GapFrame]) -> None:
+        for frame in frames:
+            if frame.code not in self.devices:
+                continue
+            if frame.latest_link:
+                self.freshness.last_frame = frame.receipt
+            self._connection_last_push = frame.receipt.received_at
+            self._apply_push_delta(
+                frame.code,
+                frame.receipt,
+                frame.fields,
+                frame.online,
+                latest_status=frame.latest_status,
+                latest_source=frame.latest_source,
+            )
+
+    def _apply_push_delta(
+        self,
+        thing_code: str,
+        receipt: FrameReceipt,
+        fields: dict[str, Any],
+        online: bool | None,
+        *,
+        latest_status: bool = True,
+        latest_source: bool = True,
+    ) -> None:
+        current = (self.data or {}).get(thing_code)
+        has_status = bool(fields.keys() - {"online"})
         if has_status or online is not None:
             self.freshness.record_push(
-                thing_code, receipt, status=has_status, online=online, applied=current is not None
+                thing_code,
+                receipt,
+                status=has_status and latest_status,
+                online=online,
+                applied=current is not None,
+                latest_source=latest_source,
             )
-            if not has_status:
-                # The will/heartbeat channels can still carry explicit availability.
-                fields = {"online": fields["online"]} if fields.get("online") is not None else {}
             for polled in self._active_polls.values():
                 if result := polled.get(thing_code):
-                    result.apply_push(fields, online, receipt.received_at, has_status=has_status)
+                    result.apply_push(
+                        fields, online, receipt.received_at, has_status=has_status and latest_source
+                    )
             if current is None:
                 return
             updated = current.apply_push_fields(fields, online)
@@ -991,8 +1059,6 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 self._absorb_status_fields({thing_code: updated})
                 self.async_set_updated_data({**self.data, thing_code: updated})
                 self._note_snapshot_trigger(thing_code, current, updated)
-        # A first poll that loses its session must not prevent the initial consumption
-        # fetch forever when the appliance subsequently answers over push.
         if current is not None:
             self._async_fetch_consumption_once()
 

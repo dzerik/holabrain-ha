@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -17,7 +19,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.holabrain.aiodollin.transport.mqtt import MqttClient
 from custom_components.holabrain.aiodollin.transport.ssl import build_client_ssl_context
-from custom_components.holabrain.const import MODE_COOPERATIVE
+from custom_components.holabrain.const import CONF_MODE, MODE_COOPERATIVE, MODE_EXCLUSIVE
 from custom_components.holabrain.coordinator import cert_file_paths
 from custom_components.holabrain.diagnostics import async_get_config_entry_diagnostics
 from tests.certificate_material import material
@@ -61,6 +63,17 @@ class Wire:
     def ack(self, mid, success=True):
         result = ReasonCode(PacketTypes.SUBACK, "Granted QoS 0" if success else "Unspecified error")
         self.on_subscribe(self, None, mid, [result], None)
+
+    def deliver(self, code, attributes, *, retain=False):
+        self.on_message(
+            self,
+            None,
+            SimpleNamespace(
+                topic=f"eu/eu_{code}/dev",
+                retain=retain,
+                payload=json.dumps({"status": attributes}).encode(),
+            ),
+        )
 
     def disconnect(self):
         self.connected = False
@@ -378,3 +391,149 @@ async def test_failed_setup_discards_stale_slots_left_by_an_interrupted_run(
     result = await report(hass, config_entry)
     assert result["last_result"] == "failed" and result["next_attempt_at"]
     assert {p for p in storage.iterdir() if p.suffix in {".crt", ".key"}} == {unrelated}
+
+
+@pytest.mark.parametrize("cooperative", [True, False])
+@pytest.mark.parametrize("interval", ["future", "expired"])
+async def test_initial_invalid_validity_falls_back_to_http_and_mode_policy(
+    interval,
+    cooperative,
+    freezer,
+    hass,
+    config_entry,
+    patched_cloud,
+    setup_integration,
+    mqtt_spy,
+):
+    now = datetime.now(UTC)
+    first, last = (1, 120) if interval == "future" else (-120, -1)
+    cert, key = material(now + timedelta(days=first), now + timedelta(days=last))
+    patched_cloud.certificate.update(certificatePem=cert, privateKey=key)
+    mode = MODE_COOPERATIVE if cooperative else MODE_EXCLUSIVE
+    hass.config_entries.async_update_entry(config_entry, options={CONF_MODE: mode})
+    assert await setup_integration()
+    data = config_entry.runtime_data.coordinator.data[DISHWASHER_CODE]
+    assert data.attributes["washingState"] == patched_cloud.states[DISHWASHER_CODE]["washingState"]
+    assert not mqtt_spy.instances
+    result = await report(hass, config_entry)
+    assert result["last_result"] == "failed" and result["expires_at"] is None
+    if cooperative:
+        assert result["deferred_reason"] == "cooperative"
+        assert result["next_attempt_at"] is None
+    else:
+        retry = datetime.fromisoformat(result["next_attempt_at"])
+        assert now + timedelta(minutes=1) <= retry <= now + timedelta(hours=1)
+
+
+async def start_gap(wires, hass, coordinator):
+    brokers, started = wires
+    old = brokers[0]
+    old.disconnect()
+    await hass.async_block_till_done()
+    renewal = coordinator.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    dev_mid = next(mid for mid, topic in candidate.topics.items() if topic.endswith("/dev"))
+    candidate.ack(dev_mid)
+    return renewal, candidate, candidate.topics.keys() - {dev_mid}
+
+
+async def test_only_status_in_disconnected_gap_is_published_after_last_suback(
+    wires, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    original = owner.data[DISHWASHER_CODE]
+    await hass.async_add_executor_job(
+        lambda: candidate.deliver(
+            DISHWASHER_CODE, {"washingState": "4", "gapOnly": "observed"}, retain=True
+        )
+    )
+    await hass.async_block_till_done()
+    assert owner.data[DISHWASHER_CODE] is original
+    for mid in remaining:
+        candidate.ack(mid)
+    await renewal
+    updated = owner.data[DISHWASHER_CODE].attributes
+    assert updated["washingState"] == "4" and updated["gapOnly"] == "observed"
+    assert updated["totalWaterVol"] == original.attributes["totalWaterVol"]
+    assert owner.freshness.export(DISHWASHER_CODE)["last_status_frame"]["retain"] is True
+
+
+@pytest.mark.parametrize("newer", ["http", "old_client", "optimistic"])
+async def test_newer_observation_wins_over_gap_delta_at_equal_utc(
+    newer, wires, freezer, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    candidate.deliver(DISHWASHER_CODE, {"power": "0", "gapOnly": "observed", "online": 0})
+    await hass.async_block_till_done()
+    if newer == "http":
+        cloud.set_attr(DISHWASHER_CODE, power="1", online=1, totalWaterVol="100000")
+        await owner.async_refresh_now()
+    elif newer == "old_client":
+        old = wires[0][0]
+        old.connack()
+        old.deliver(DISHWASHER_CODE, {"power": "1", "online": 1})
+        await hass.async_block_till_done()
+    else:
+        await owner.async_send_instruction(DISHWASHER_CODE, {"power": "1", "online": "1"})
+    for mid in remaining:
+        candidate.ack(mid)
+    await renewal
+    state = owner.data[DISHWASHER_CODE]
+    assert state.attributes["power"] == "1" and state.online
+    if newer == "http":
+        assert state.attributes["totalWaterVol"] == "100000"
+        assert "gapOnly" not in state.attributes
+        assert owner.freshness.export(DISHWASHER_CODE)["state_source"] == "http"
+    else:
+        assert state.attributes["gapOnly"] == "observed"
+        assert owner.freshness.export(DISHWASHER_CODE)["state_source"] == (
+            "mqtt" if newer == "old_client" else "optimistic"
+        )
+
+
+@pytest.mark.parametrize("outcome", ["reject", "cancel"])
+async def test_failed_candidate_discards_its_gap_observations(outcome, wires, hass, config_entry):
+    owner = config_entry.runtime_data.coordinator
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    candidate.deliver(DISHWASHER_CODE, {"gapOnly": "discard"})
+    await hass.async_block_till_done()
+    if outcome == "reject":
+        candidate.ack(next(iter(remaining)), success=False)
+        await renewal
+    else:
+        await owner.async_set_mode(MODE_COOPERATIVE)
+    candidate.deliver(DISHWASHER_CODE, {"gapOnly": "late"})
+    await hass.async_block_till_done()
+    assert "gapOnly" not in owner.data[DISHWASHER_CODE].attributes
+    assert owner.last_push is None
+
+    if outcome == "cancel":
+        await owner.async_set_mode(MODE_EXCLUSIVE)
+    brokers, started = wires
+    started.clear()
+    fresh_attempt = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    replacement = brokers[-1]
+    replacement.connack()
+    for mid in replacement.topics:
+        replacement.ack(mid)
+    await fresh_attempt
+    assert owner.push_connected and "gapOnly" not in owner.data[DISHWASHER_CODE].attributes
+
+
+async def test_incomplete_gap_history_fails_the_handoff_instead_of_publishing_partial_state(
+    wires, hass, config_entry
+):
+    owner = config_entry.runtime_data.coordinator
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    for count in range(129):
+        candidate.deliver(DISHWASHER_CODE, {"gapOnly": str(count)})
+    for mid in remaining:
+        candidate.ack(mid)
+    await renewal
+    assert candidate.closed and "gapOnly" not in owner.data[DISHWASHER_CODE].attributes
+    assert (await report(hass, config_entry))["last_result"] == "failed"

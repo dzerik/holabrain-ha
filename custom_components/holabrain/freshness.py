@@ -95,11 +95,12 @@ class Freshness:
         status: bool,
         online: bool | None,
         applied: bool,
+        latest_source: bool = True,
     ) -> None:
         info = self._devices.setdefault(thing_code, _DeviceFreshness())
         if status:
             info.last_status_frame = receipt
-            if applied:
+            if applied and latest_source:
                 info.state_source = "mqtt"
         if online is not None:
             info.observe_online("mqtt", receipt.received_at, online)

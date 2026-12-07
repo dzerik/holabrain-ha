@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import callback
@@ -15,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .aiodollin.certificate_schedule import CertificateValidity, retry_delay
 from .aiodollin.transport.mqtt import MqttClient
 from .const import MODE_EXCLUSIVE
+from .freshness import FrameReceipt
 
 if TYPE_CHECKING:
     from .coordinator import HolabrainCoordinator
@@ -22,6 +26,117 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 READY_TIMEOUT = 30
 MAX_TIMER_DELAY = timedelta(days=1)
+MAX_HANDOFF_FRAMES = 128
+
+
+@dataclass(slots=True)
+class GapFrame:
+    """A normalized status delta withheld until the candidate is accepted."""
+
+    code: str
+    receipt: FrameReceipt
+    fields: dict[str, Any]
+    online: bool | None
+    latest_link: bool = True
+    latest_status: bool = True
+    latest_source: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class _Observation:
+    code: str | None
+    received_at: datetime
+    fields: frozenset[str] | None
+    online: bool
+    mqtt: bool
+
+    def supersede(self, frame: GapFrame) -> None:
+        if self.mqtt:
+            frame.latest_link = False
+        if self.code != frame.code:
+            return
+        if self.fields is None:  # A full HTTP snapshot supersedes every field.
+            frame.fields.clear()
+        else:
+            for key in self.fields:
+                frame.fields.pop(key, None)
+        if self.online:
+            frame.online = None
+            frame.fields.pop("online", None)
+        if not self.mqtt or self.fields is None or self.fields - {"online"}:
+            frame.latest_source = False
+            if self.mqtt:
+                frame.latest_status = False
+
+
+class PushHandoff:
+    """Hold gap deltas until broker readiness, excluding fields superseded in the meantime."""
+
+    def __init__(self, generation: object, incumbent: MqttClient | None) -> None:
+        self.generation = generation
+        self._incumbent = incumbent
+        self._lock = Lock()
+        self._frames: list[GapFrame] = []
+        self._observations: deque[_Observation] = deque(maxlen=MAX_HANDOFF_FRAMES)
+        self._discarded_until: datetime | None = None
+        self._sealed = False
+        self._overflow = False
+
+    @property
+    def incumbent_connected(self) -> bool:
+        return self._incumbent is not None and self._incumbent.connected
+
+    def buffer(self, frame: GapFrame) -> bool:
+        """Capture on Paho's thread before it can process the final SUBACK."""
+        with self._lock:
+            if self._sealed:
+                return False
+            at = frame.receipt.received_at
+            if self._discarded_until and at < self._discarded_until:
+                return True  # Too old to compare safely to every intervening observation.
+            for event in self._observations:
+                if event.received_at > at:
+                    event.supersede(frame)
+            if frame.fields or frame.online is not None:
+                if len(self._frames) == MAX_HANDOFF_FRAMES:
+                    self._overflow = True
+                else:
+                    self._frames.append(frame)
+            return True
+
+    def observe(
+        self,
+        code: str | None,
+        at: datetime,
+        fields: dict[str, Any] | None,
+        *,
+        online: bool,
+        mqtt: bool = False,
+    ) -> None:
+        event = _Observation(
+            code, at, frozenset(fields) if fields is not None else None, online, mqtt
+        )
+        with self._lock:
+            if len(self._observations) == self._observations.maxlen:
+                evicted = self._observations[0].received_at
+                self._discarded_until = max(self._discarded_until or evicted, evicted)
+            self._observations.append(event)
+            for frame in self._frames:
+                # A tied UTC timestamp is resolved in actual acceptance order.
+                if at >= frame.receipt.received_at:
+                    event.supersede(frame)
+            self._frames = [f for f in self._frames if f.fields or f.online is not None]
+
+    def forget(self, code: str) -> None:
+        with self._lock:
+            self._frames = [frame for frame in self._frames if frame.code != code]
+
+    def seal(self) -> list[GapFrame]:
+        with self._lock:
+            if self._overflow:
+                raise BufferError("MQTT handoff exceeded the provisional frame limit")
+            self._sealed = True
+            return self._frames
 
 
 class PushCertificate:
@@ -36,6 +151,7 @@ class PushCertificate:
         self._timer: Callable[[], None] | None = None
         self._task: asyncio.Task[None] | None = None
         self._changed = asyncio.Event()
+        self.handoff: PushHandoff | None = None
 
     def diagnostics(self) -> dict[str, str | None]:
         deferred = self._owner.mode != MODE_EXCLUSIVE
@@ -71,12 +187,12 @@ class PushCertificate:
         else:
             self._arm()
 
-    def _record_success(self, validity: CertificateValidity | None, result: str) -> None:
+    def _record_success(self, validity: CertificateValidity, result: str) -> None:
         self._validity = validity
         self._failures = 0
         now = dt_util.utcnow()
-        self._due = validity.renew_at(now) if validity else now + retry_delay(1)
-        self._result = result if validity else "invalid_certificate"
+        self._due = validity.renew_at(now)
+        self._result = result
 
     def _record_failure(self, error: Exception) -> None:
         self._failures += 1
@@ -139,18 +255,19 @@ class PushCertificate:
         candidate: MqttClient | None = None
         old: MqttClient | None = None
         activated = False
+        recovered: list[GapFrame] = []
         generation = object()
 
         def check_validity() -> None:
-            if not initial and (
-                validity is None or not validity.starts_at <= dt_util.utcnow() < validity.expires_at
-            ):
+            if not validity.starts_at <= dt_util.utcnow() < validity.expires_at:
                 raise ValueError("Invalid candidate validity")
 
         def activate() -> None:
-            nonlocal old, activated
+            nonlocal old, activated, recovered
             self._check_allowed(initial)
             check_validity()
+            if self.handoff is not None:
+                recovered = self.handoff.seal()
             old = owner._activate_push(candidate, generation)
             self._alternate = slot
             activated = True
@@ -162,7 +279,10 @@ class PushCertificate:
             self._check_allowed(initial)
             cert = await owner.client.certificates.async_create()
             self._check_allowed(initial)
-            validity = CertificateValidity.from_pem(cert.certificate_pem)
+            parsed = CertificateValidity.from_pem(cert.certificate_pem)
+            if parsed is None:
+                raise ValueError("Unreadable candidate certificate")
+            validity = parsed
             check_validity()
             context = await self._executor(owner._prepare_push_tls, cert, slot)
             self._check_allowed(initial)
@@ -179,9 +299,12 @@ class PushCertificate:
                     candidate.subscribe(owner.client.push_topics(code))
                 activate()
             else:
+                self.handoff = PushHandoff(generation, owner._mqtt)
                 await self._wait_for_subscriptions(candidate, activate)
+                owner._recover_push(recovered)
             self._record_success(validity, "started" if initial else "renewed")
         finally:
+            self.handoff = None
             if not activated:
                 await self._executor(owner._retire_push, candidate, slot)
             elif not initial:

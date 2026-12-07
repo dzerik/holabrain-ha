@@ -68,9 +68,11 @@ with no universal status age limit.
 
 In the account report, `coordinator.push_certificate.expires_at` is the active client
 certificate's UTC expiry time. `last_attempt_at` records when setup or renewal last
-started. `last_result` can be `started`, `renewed`, `failed`, `cancelled`, or
-`invalid_certificate`. A successful renewal means the broker accepted the new connection
-and acknowledged its subscriptions. Check `push_connected` for current link health.
+started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. A successful renewal means the broker accepted the new connection
+and acknowledged its subscriptions. If the previous connection was down, status received
+by the candidate during that handshake becomes visible after the switch. Newer accepted
+observations retain precedence. If more than 128 provisional frames accumulate, the
+integration retries the handoff. Check `push_connected` for current link health.
 
 In exclusive mode, `next_attempt_at` gives the planned renewal or retry time. Cooperative
 mode reports `deferred_reason: cooperative` and leaves the next attempt empty. To obtain
