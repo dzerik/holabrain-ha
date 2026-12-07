@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and subscriptions. Account diagnostics show certificate expiry, retry timing and
   cooperative-mode deferral. If the previous connection has dropped, preserve status
   received by its replacement while subscriptions are being confirmed. Reject certificates
-  outside their validity interval during initial setup as well as renewal.
+  outside their validity interval during initial setup as well as renewal. Keep confirmed
+  MQTT receipt history when a newer HTTP snapshot supplies the live values.
 
 - Capture two cached appliance states with `holabrain.capture_snapshot` and compare
   their status fields in Home Assistant diagnostics without contacting the cloud.

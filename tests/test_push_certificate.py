@@ -434,7 +434,9 @@ async def start_gap(wires, hass, coordinator):
     await asyncio.wait_for(started.wait(), 2)
     candidate = brokers[1]
     candidate.connack()
-    dev_mid = next(mid for mid, topic in candidate.topics.items() if topic.endswith("/dev"))
+    dev_mid = next(
+        mid for mid, topic in candidate.topics.items() if topic.endswith(f"_{DISHWASHER_CODE}/dev")
+    )
     candidate.ack(dev_mid)
     return renewal, candidate, candidate.topics.keys() - {dev_mid}
 
@@ -537,3 +539,110 @@ async def test_incomplete_gap_history_fails_the_handoff_instead_of_publishing_pa
     await renewal
     assert candidate.closed and "gapOnly" not in owner.data[DISHWASHER_CODE].attributes
     assert (await report(hass, config_entry))["last_result"] == "failed"
+
+
+@pytest.mark.parametrize("count", [128, 129])
+async def test_delayed_gap_status_requires_complete_observation_history(
+    count, wires, freezer, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    cloud.add_lamp()
+    await owner.async_scan_devices()
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    old = wires[0][0]
+    earlier = datetime.now(UTC) + timedelta(seconds=2)
+    freezer.move_to(earlier + timedelta(seconds=1))
+    old.connack()
+    for _ in range(count):
+        old.deliver(LAMP_CODE, {"power": "1"})
+    await hass.async_block_till_done()
+    old.disconnect()
+    await hass.async_block_till_done()
+    freezer.move_to(earlier)
+    candidate.deliver(DISHWASHER_CODE, {"gapOnly": "delayed"})
+    for mid in remaining:
+        candidate.ack(mid)
+    await renewal
+
+    result = await report(hass, config_entry)
+    if count == 128:
+        assert old.closed and candidate.connected
+        assert owner.data[DISHWASHER_CODE].attributes["gapOnly"] == "delayed"
+        assert result["last_result"] == "renewed"
+    else:
+        assert candidate.closed and not old.closed
+        assert "gapOnly" not in owner.data[DISHWASHER_CODE].attributes
+        assert result["last_result"] == "failed" and result["next_attempt_at"]
+
+
+@pytest.mark.parametrize(
+    "newer",
+    [
+        "http_default",
+        "delayed_frame",
+        "http_explicit",
+        "mqtt_tie",
+        "mqtt_later",
+        "mqtt_status_only",
+    ],
+)
+async def test_confirmed_receipt_survives_http_without_overwriting_more_recent_observations(
+    newer, wires, freezer, hass, config_entry, cloud
+):
+    owner = config_entry.runtime_data.coordinator
+    renewal, candidate, remaining = await start_gap(wires, hass, owner)
+    gap_time = datetime.now(UTC) + timedelta(seconds=2)
+    freezer.move_to(gap_time)
+
+    def send_gap():
+        candidate.deliver(DISHWASHER_CODE, {"power": "0", "online": 0}, retain=True)
+
+    before = owner.freshness.export(DISHWASHER_CODE)
+    if newer != "delayed_frame":
+        send_gap()
+    assert owner.freshness.export(DISHWASHER_CODE) == before
+    status_time = gap_time
+    if newer.startswith("mqtt"):
+        if newer == "mqtt_later":
+            status_time += timedelta(seconds=1)
+            freezer.move_to(status_time)
+        old = wires[0][0]
+        old.connack()
+        fields = {"power": "1"}
+        if newer != "mqtt_status_only":
+            fields["online"] = 1
+        old.deliver(DISHWASHER_CODE, fields)
+        await hass.async_block_till_done()
+
+    if newer == "delayed_frame":
+        freezer.move_to(gap_time + timedelta(seconds=1))
+    states = cloud.states[DISHWASHER_CODE]
+    states["power"] = "1"
+    if newer == "http_explicit":
+        states["online"] = 1
+    else:
+        states.pop("online", None)
+    await owner.async_refresh_now()
+    if newer == "delayed_frame":
+        freezer.move_to(gap_time)
+        send_gap()
+    for mid in remaining:
+        candidate.ack(mid)
+    await renewal
+
+    assert (await report(hass, config_entry))["last_result"] == "renewed"
+    state = owner.data[DISHWASHER_CODE]
+    assert state.online and state.attributes["power"] == "1"
+    fresh = owner.freshness.export(DISHWASHER_CODE)
+    assert fresh["state_source"] == "http"
+    assert fresh["online_source"] == ("http" if newer == "http_explicit" else "http_default")
+    assert fresh["last_status_push_at"] == status_time.isoformat()
+    assert fresh["last_status_frame"]["retain"] == (not newer.startswith("mqtt"))
+    assert owner.freshness.last_frame.export() == fresh["last_status_frame"]
+    explicit = fresh["last_explicit_online"]
+    if newer in {"mqtt_tie", "mqtt_later"}:
+        assert explicit == {"source": "mqtt", "value": True, "received_at": status_time.isoformat()}
+    elif newer == "http_explicit":
+        assert explicit == {"source": "http", "value": True, "received_at": gap_time.isoformat()}
+    else:
+        assert explicit == {"source": "mqtt", "value": False, "received_at": gap_time.isoformat()}

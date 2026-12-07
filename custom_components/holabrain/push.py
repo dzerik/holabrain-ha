@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from threading import Lock
 from typing import TYPE_CHECKING, Any
@@ -38,8 +38,13 @@ class GapFrame:
     fields: dict[str, Any]
     online: bool | None
     latest_link: bool = True
-    latest_status: bool = True
     latest_source: bool = True
+    reported_status: bool = field(init=False)
+    reported_online: bool | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.reported_status = bool(self.fields.keys() - {"online"})
+        self.reported_online = self.online
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,13 +65,17 @@ class _Observation:
         else:
             for key in self.fields:
                 frame.fields.pop(key, None)
-        if self.online:
+        if self.fields is None or self.online:
             frame.online = None
             frame.fields.pop("online", None)
+        # HTTP defaults and optimistic writes can change the live flag; only an
+        # explicit vendor observation displaces a confirmed MQTT online receipt.
+        if self.online and (self.fields is None or self.mqtt):
+            frame.reported_online = None
         if not self.mqtt or self.fields is None or self.fields - {"online"}:
             frame.latest_source = False
             if self.mqtt:
-                frame.latest_status = False
+                frame.reported_status = False
 
 
 class PushHandoff:
@@ -93,15 +102,15 @@ class PushHandoff:
                 return False
             at = frame.receipt.received_at
             if self._discarded_until and at < self._discarded_until:
-                return True  # Too old to compare safely to every intervening observation.
+                self._overflow = True  # Cannot order this frame against evicted observations.
+                return True
             for event in self._observations:
                 if event.received_at > at:
                     event.supersede(frame)
-            if frame.fields or frame.online is not None:
-                if len(self._frames) == MAX_HANDOFF_FRAMES:
-                    self._overflow = True
-                else:
-                    self._frames.append(frame)
+            if len(self._frames) == MAX_HANDOFF_FRAMES:
+                self._overflow = True
+            else:
+                self._frames.append(frame)
             return True
 
     def observe(
@@ -125,7 +134,6 @@ class PushHandoff:
                 # A tied UTC timestamp is resolved in actual acceptance order.
                 if at >= frame.receipt.received_at:
                     event.supersede(frame)
-            self._frames = [f for f in self._frames if f.fields or f.online is not None]
 
     def forget(self, code: str) -> None:
         with self._lock:
@@ -134,7 +142,7 @@ class PushHandoff:
     def seal(self) -> list[GapFrame]:
         with self._lock:
             if self._overflow:
-                raise BufferError("MQTT handoff exceeded the provisional frame limit")
+                raise BufferError("MQTT handoff has incomplete observation history")
             self._sealed = True
             return self._frames
 

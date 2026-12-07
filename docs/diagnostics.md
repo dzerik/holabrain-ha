@@ -71,8 +71,11 @@ certificate's UTC expiry time. `last_attempt_at` records when setup or renewal l
 started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. A successful renewal means the broker accepted the new connection
 and acknowledged its subscriptions. If the previous connection was down, status received
 by the candidate during that handshake becomes visible after the switch. Newer accepted
-observations retain precedence. If more than 128 provisional frames accumulate, the
-integration retries the handoff. Check `push_connected` for current link health.
+observations retain precedence. A newer HTTP snapshot can supply the current state while
+diagnostics still show when MQTT delivered the last status or explicit online flag. The
+integration retries the handoff if more than 128 provisional frames accumulate or if a
+delayed frame predates the available observation history. Check `push_connected` for
+current link health.
 
 In exclusive mode, `next_attempt_at` gives the planned renewal or retry time. Cooperative
 mode reports `deferred_reason: cooperative` and leaves the next attempt empty. To obtain

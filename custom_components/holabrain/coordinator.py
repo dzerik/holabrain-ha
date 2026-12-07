@@ -615,7 +615,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 polled[thing_code] = _PolledState(state, received_at, source, received_at)
                 self.freshness.record_poll(thing_code, received_at, online)
                 if handoff := self.push_certificate.handoff:
-                    handoff.observe(thing_code, received_at, None, online=True)
+                    handoff.observe(thing_code, received_at, None, online=online is not None)
         return errors
 
     @callback
@@ -990,6 +990,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         if handoff := self.push_certificate.handoff:
             handoff.observe(code, receipt.received_at, fields, online=online is not None, mqtt=True)
         if code in self.devices:
+            self.freshness.record_push(
+                code, receipt, status=bool(fields.keys() - {"online"}), online=online
+            )
             self._apply_push_delta(code, receipt, fields, online)
 
     def _decode_push(
@@ -1017,14 +1020,20 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             if frame.latest_link:
                 self.freshness.last_frame = frame.receipt
             self._connection_last_push = frame.receipt.received_at
-            self._apply_push_delta(
+            self.freshness.record_push(
                 frame.code,
                 frame.receipt,
-                frame.fields,
-                frame.online,
-                latest_status=frame.latest_status,
-                latest_source=frame.latest_source,
+                status=frame.reported_status,
+                online=frame.reported_online,
             )
+            if frame.fields or frame.online is not None:
+                self._apply_push_delta(
+                    frame.code,
+                    frame.receipt,
+                    frame.fields,
+                    frame.online,
+                    latest_source=frame.latest_source,
+                )
 
     def _apply_push_delta(
         self,
@@ -1033,20 +1042,18 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         fields: dict[str, Any],
         online: bool | None,
         *,
-        latest_status: bool = True,
         latest_source: bool = True,
     ) -> None:
         current = (self.data or {}).get(thing_code)
         has_status = bool(fields.keys() - {"online"})
         if has_status or online is not None:
-            self.freshness.record_push(
-                thing_code,
-                receipt,
-                status=has_status and latest_status,
-                online=online,
-                applied=current is not None,
-                latest_source=latest_source,
-            )
+            if current is not None:
+                self.freshness.apply_push(
+                    thing_code,
+                    receipt.received_at,
+                    status=has_status and latest_source,
+                    online=online is not None,
+                )
             for polled in self._active_polls.values():
                 if result := polled.get(thing_code):
                     result.apply_push(

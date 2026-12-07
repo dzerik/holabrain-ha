@@ -88,25 +88,28 @@ class Freshness:
         info.online_at = online_at
 
     def record_push(
-        self,
-        thing_code: str,
-        receipt: FrameReceipt,
-        *,
-        status: bool,
-        online: bool | None,
-        applied: bool,
-        latest_source: bool = True,
+        self, thing_code: str, receipt: FrameReceipt, *, status: bool, online: bool | None
     ) -> None:
+        """Keep vendor receipt history even when newer state supersedes the delta."""
+        if not status and online is None:
+            return
         info = self._devices.setdefault(thing_code, _DeviceFreshness())
-        if status:
+        previous = info.last_status_frame
+        if status and (previous is None or receipt.received_at >= previous.received_at):
             info.last_status_frame = receipt
-            if applied and latest_source:
-                info.state_source = "mqtt"
         if online is not None:
             info.observe_online("mqtt", receipt.received_at, online)
-            if applied:
-                info.online_source = "mqtt"
-                info.online_at = receipt.received_at
+
+    def apply_push(
+        self, thing_code: str, received_at: datetime, *, status: bool, online: bool
+    ) -> None:
+        """Record the source only for values applied to the live state."""
+        info = self._devices.setdefault(thing_code, _DeviceFreshness())
+        if status:
+            info.state_source = "mqtt"
+        if online:
+            info.online_source = "mqtt"
+            info.online_at = received_at
 
     def record_optimistic(
         self, thing_code: str, applied_at: datetime, *, updates_online: bool
