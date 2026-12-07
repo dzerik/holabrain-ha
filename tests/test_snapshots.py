@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
@@ -43,6 +45,25 @@ async def _capture(
         blocking=True,
         return_response=return_response,
     )
+
+
+async def _setup_second_account(
+    hass: HomeAssistant, first_entry: MockConfigEntry, cloud: FakeCloud
+) -> MockConfigEntry:
+    cloud.account = "second@example.invalid"
+    cloud.devices.clear()
+    cloud.add_lamp()
+    second_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=cloud.account,
+        unique_id=cloud.account,
+        data={**first_entry.data, CONF_ACCOUNT: cloud.account, "session": None},
+        options=first_entry.options,
+    )
+    second_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(second_entry.entry_id)
+    await hass.async_block_till_done()
+    return second_entry
 
 
 def test_snapshot_isolated_from_nested_input_and_export_mutation() -> None:
@@ -212,19 +233,7 @@ async def test_capture_keeps_multiple_accounts_isolated(
     first = config_entry.runtime_data.coordinator
     await _capture(hass, _appliance(hass).id, label="first account")
 
-    cloud.account = "second@example.invalid"
-    cloud.devices.clear()
-    cloud.add_lamp()
-    second_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title=cloud.account,
-        unique_id=cloud.account,
-        data={**config_entry.data, CONF_ACCOUNT: cloud.account, "session": None},
-        options=config_entry.options,
-    )
-    second_entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(second_entry.entry_id)
-    await hass.async_block_till_done()
+    second_entry = await _setup_second_account(hass, config_entry, cloud)
     second = second_entry.runtime_data.coordinator
     await _capture(hass, _appliance(hass, LAMP_CODE).id, label="second account")
     assert first.snapshots.export(DISHWASHER_CODE)["a"]["label"] == "first account"
@@ -240,6 +249,36 @@ async def test_capture_keeps_multiple_accounts_isolated(
     assert err.value.translation_key == "ambiguous_device_account"
     assert first.snapshots.export(DISHWASHER_CODE)["a"]["label"] == "first account"
     assert second.snapshots.export(DISHWASHER_CODE)["a"] is None
+
+
+@pytest.mark.parametrize(
+    ("service", "data", "expected_name"),
+    [
+        ("rename_device", {"name": "Renamed dishwasher"}, "Renamed dishwasher"),
+        ("unbind_device", {"confirm": True}, None),
+    ],
+)
+async def test_legacy_actions_keep_first_account_for_a_shared_device(
+    hass: HomeAssistant,
+    setup_integration,
+    config_entry: MockConfigEntry,
+    cloud: FakeCloud,
+    service: str,
+    data: dict[str, Any],
+    expected_name: str | None,
+) -> None:
+    assert await setup_integration()
+    device = _appliance(hass)
+    first_inventory = list(cloud.devices)
+    second_entry = await _setup_second_account(hass, config_entry, cloud)
+    dr.async_get(hass).async_update_device(device.id, add_config_entry_id=second_entry.entry_id)
+    cloud.devices[:] = first_inventory
+
+    await hass.services.async_call(DOMAIN, service, {"device_id": device.id, **data}, blocking=True)
+
+    appliance = config_entry.runtime_data.coordinator.devices.get(DISHWASHER_CODE)
+    assert (appliance.name if appliance is not None else None) == expected_name
+    assert set(second_entry.runtime_data.coordinator.devices) == {LAMP_CODE}
 
 
 async def test_removed_appliance_snapshots_are_forgotten_without_a_registry_record(
@@ -258,6 +297,36 @@ async def test_removed_appliance_snapshots_are_forgotten_without_a_registry_reco
         "a": None, "b": None, "changes": {},
     }
     assert coordinator.snapshots.export(LAMP_CODE)["a"] is not None
+
+
+async def test_cancelled_inventory_scan_forgets_removed_appliance_snapshots(
+    hass: HomeAssistant, setup_integration, config_entry: MockConfigEntry, cloud: FakeCloud
+) -> None:
+    assert await setup_integration()
+    await _capture(hass, _appliance(hass).id)
+    coordinator = config_entry.runtime_data.coordinator
+    old_appliance = cloud.devices.pop()
+    cloud.add_lamp()
+    cache_read_started = asyncio.Event()
+
+    async def pause_cache_read() -> dict[str, Any]:
+        cache_read_started.set()
+        return await asyncio.Future()
+
+    with patch.object(coordinator, "_async_read_cache", pause_cache_read):
+        async with asyncio.TaskGroup() as group:
+            scan = group.create_task(coordinator.async_scan_devices())
+            await asyncio.wait_for(cache_read_started.wait(), timeout=5)
+            scan.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await scan
+
+    assert await coordinator.async_scan_devices() == (0, 0)
+    cloud.devices.append(old_appliance)
+    assert await coordinator.async_scan_devices() == (1, 0)
+    assert coordinator.snapshots.export(DISHWASHER_CODE) == {
+        "a": None, "b": None, "changes": {},
+    }
 
 
 async def test_unloading_entry_clears_its_snapshots(

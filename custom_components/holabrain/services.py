@@ -173,7 +173,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await entry.runtime_data.coordinator.async_scan_devices()
 
     async def _async_capture_snapshot(call: ServiceCall) -> ServiceResponse:
-        entry, thing_code = _target_appliance(hass, call)
+        entry, thing_code = _target_appliance(hass, call, require_unique_account=True)
         coordinator = entry.runtime_data.coordinator
         if thing_code not in coordinator.devices:
             raise ServiceValidationError(
@@ -255,8 +255,10 @@ def _target_entries(hass: HomeAssistant, call: ServiceCall) -> list:
     return entries
 
 
-def _target_appliance(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, str]:
-    """Resolve the call's device to one loaded config entry and appliance id."""
+def _target_appliance(
+    hass: HomeAssistant, call: ServiceCall, *, require_unique_account: bool = False
+) -> tuple[Any, str]:
+    """Resolve the call's device to a loaded config entry and appliance id."""
     device_id = call.data[ATTR_DEVICE_ID]
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
@@ -283,7 +285,7 @@ def _target_appliance(hass: HomeAssistant, call: ServiceCall) -> tuple[Any, str]
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="account_not_loaded"
         )
-    if len(entries) > 1:
+    if require_unique_account and len(entries) > 1:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="ambiguous_device_account"
         )

@@ -286,12 +286,13 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         added = set(latest) - set(self.devices)
         removed = set(self.devices) - set(latest)
         self.devices = latest
-        if added:
-            await self._async_load_capabilities()
-            _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
+        # Reconcile removals before any capability read can be cancelled.
         if removed:
             _LOGGER.info("%s appliance(s) are no longer bound to the account", len(removed))
             self._async_forget_devices(removed)
+        if added:
+            await self._async_load_capabilities()
+            _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
         if added and self._mqtt is not None:
             for thing_code in added:
                 self._mqtt.subscribe(self._client.push_topics(thing_code))
