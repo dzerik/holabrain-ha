@@ -61,3 +61,23 @@ refresh_token:
       selector:
         device:
           integration: holabrain
+
+capture_snapshot:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: holabrain
+    slot:
+      required: true
+      selector:
+        select:
+          options:
+            - a
+            - b
+    label:
+      required: false
+      default: ""
+      selector:
+        text:

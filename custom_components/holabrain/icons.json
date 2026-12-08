@@ -149,6 +149,9 @@
     }
   },
   "services": {
+    "capture_snapshot": {
+      "service": "mdi:camera-outline"
+    },
     "refresh_capabilities": {
       "service": "mdi:refresh"
     },

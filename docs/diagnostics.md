@@ -17,7 +17,7 @@ same content narrowed to that appliance.
 | Section | Content |
 |---|---|
 | `entry` | The config entry — region, country, the option flags. Credentials are removed. |
-| `coordinator` | Whether the last update succeeded, the poll interval, whether the cloud push channel is connected, when the last push frame arrived, how many appliances are known. |
+| `coordinator` | Last update result, poll interval, MQTT connection and receipt metadata, device count, and account mode. |
 | `devices` | One block per appliance. |
 
 Each appliance block carries:
@@ -25,8 +25,10 @@ Each appliance block carries:
 - `device_type` and `category` — the category token (`0xE1`, …) and the category the
   integration resolved from it, plus `supported: false` when the category is not modelled yet;
 - `model` — the 8-character model code (`sn8`) and `firmware_version`;
-- `plugin_type`, `thing_protocol`, `online` — how the appliance is reached and whether the
-  cloud considers it reachable;
+- `plugin_type` and `thing_protocol` — how the appliance is reached;
+- `inventory_online` (also reported as `online`) — reachability from the account inventory.
+  `state_online` comes from the live status used by entities and is null when no status
+  has been cached;
 - `raw` — the account's own record for the appliance, redacted. This is the only place a
   field the integration does not model yet can show up, which is what makes it valuable for
   adding support;
@@ -34,7 +36,77 @@ Each appliance block carries:
   exist, and their parameters ([capabilities.md](capabilities.md));
 - `status` — every status key the appliance currently reports, with its raw value. The
   authoritative answer to "why does this sensor show that";
-- `staged` — values composed but not yet submitted (oven programme, dishwasher cycle).
+- `staged` — values composed but not yet submitted (oven programme, dishwasher cycle);
+- `freshness` — local receipt times and sources for the cached status and online flag;
+- `snapshots` — the optional captures in slots `a` and `b`, and the changes between their
+  status fields.
+
+### Read connection and status freshness
+
+`coordinator.push_connected` reflects whether the MQTT broker accepted the current
+connection and it is still open. `last_push` records the UTC receipt time of any MQTT
+frame, including a heartbeat or an unrecognised message. `last_push_frame` adds the retain
+flag and the channel (`dev`, `hbt`, `will`, or null for an unrecognised topic).
+Appliance identifiers and full topics are omitted from frame metadata.
+
+| Appliance freshness field | Meaning |
+|---|---|
+| `last_status_at` | Most recent receipt of status for this appliance from HTTP or a status-bearing MQTT frame. Receiving the same status again advances this time. |
+| `last_poll_at` | Last successful HTTP status read for this appliance. |
+| `last_status_push_at`, `last_status_frame` | Receipt time and metadata for this appliance's most recent MQTT status frame. An online-only frame has its own provenance. |
+| `state_source` | The last source to update cached status fields. Values are `http`, `mqtt`, or `optimistic` for the local update after a command. An optimistic update leaves the last observed receipt times intact. |
+| `online_source`, `online_at` | Source and local time of the current status online flag. `http_default` means the HTTP response supplied no usable online value and the integration used its existing default. |
+| `last_explicit_online` | Last online value supplied by the vendor, with its source and UTC receipt time. An HTTP default leaves this observation intact. |
+
+Receipt times come from Home Assistant's clock. The report can show a received MQTT status
+frame before the first full status is cached for that appliance. A heartbeat from any
+appliance in the current inventory can keep the connection healthy while its status stays
+unchanged. Traffic from removed or unknown appliances does not suppress recovery polling.
+Freshness fields are diagnostic. Entity availability still follows the cached online flag
+and the existing poll failure grace, with no universal status age limit.
+
+### Check the MQTT certificate
+
+In the account report, `coordinator.push_certificate.expires_at` is the active client
+certificate's UTC expiry time. `last_attempt_at` records when setup or renewal last
+started. `last_result` can be `started`, `renewed`, `failed`, or `cancelled`. On successful
+renewal the broker has accepted the new connection and acknowledged its subscriptions
+for the current inventory. Status and online changes received by the replacement during
+the handshake become eligible for publication at the switch, including while both clients
+are connected. The broker may replay an older retained message when the replacement
+subscribes. If the incumbent is connected and the appliance has cached state, that
+replay can supply missing fields only. The cached online flag stays authoritative, and
+the diagnostic receipt still records the retained message. A live MQTT update or
+confirmed command takes precedence for the fields it updates. A later full HTTP snapshot
+supersedes the earlier frame. Receipt order breaks ties in local UTC timestamps. The HTTP
+snapshot can supply the current state while diagnostics still show when MQTT delivered
+the last status or explicit online flag. The
+integration retries the handoff if more than 128 provisional frames accumulate or if a
+delayed frame predates the available observation history. Check `push_connected` for
+current link health.
+
+In exclusive mode, `next_attempt_at` gives the planned renewal or retry time. Cooperative
+mode reports `deferred_reason: cooperative` and leaves the next attempt empty. To obtain
+a fresh certificate manually, reload the HolaBrain entry under **Settings → Devices &
+services**. Reloading uses the account session and clears diagnostic snapshots.
+
+### Compare two states of one appliance
+
+1. In **Developer tools → Actions**, run **Capture diagnostic snapshot**
+   (`holabrain.capture_snapshot`). Select your appliance, use slot `a`, and optionally add
+   a label such as `idle` (up to 80 characters).
+2. Change a setting in the vendor app or start the action you want to observe. Wait for
+   the updated state to reach Home Assistant.
+3. Run **Capture diagnostic snapshot** again for the same appliance, this time in slot
+   `b`. Download diagnostics from the appliance's device page.
+
+The action reads Home Assistant's cache without asking the cloud for a refresh. It
+replaces the selected slot. Reloading the integration clears both captures, so download
+the diagnostics first. Both captures carry a UTC timestamp and the redacted appliance
+report, including freshness, as it was at capture time. In `snapshots.changes`, each
+changed status key has its value under `a` or `b` wherever it was present. A key with
+value `null` still appears under its slot. Changes between booleans and numbers are
+reported even inside lists or objects. Comparison requires cached status in both captures.
 
 ### What is already removed
 
@@ -65,12 +137,14 @@ if you find something identifying that survives it, that is worth reporting on i
 
 ### Before you post
 
-Two things are deliberately kept and may still be yours to check:
+Check these fields before sharing:
 
 - **The appliance's name**, as you set it in the vendor app — "Kitchen dishwasher" is fine,
   a name containing a surname or an address is not. Rename it or edit the field out.
 - **Anything unusual in `raw`** if your account exposes fields this integration has never
   seen. Skim that section once; it is short.
+- **Snapshot labels** are copied from the text you enter. Use labels such as `idle` or
+  `running` and review them before posting the report.
 
 ## 2. Enable debug logs
 
