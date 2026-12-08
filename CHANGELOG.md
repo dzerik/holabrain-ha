@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Use Home Assistant's built-in cryptography dependency without redeclaring it in the
+  integration manifest, keeping validation compatible with current hassfest.
 - Keep newer status fields, availability and confirmed commands when older MQTT frames
   arrive late or an HTTP poll finishes reading other appliances.
 - Remove retired MQTT subscriptions on both connections during renewal. Only traffic from
