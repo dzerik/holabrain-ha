@@ -256,13 +256,14 @@ class HolabrainDebugPanel extends LitElement {
   _body(event) {
     if (!event) return html`<p class="help">${this.t("debug_waiting_pair")}</p>`;
     const hasBody = Object.hasOwn(event,"body");
+    const bodylessControl = event.transport === "mqtt" && ["pingreq", "pingresp"].includes(event.kind);
     return html`<div><div class="body-head"><h4>${this.t(`debug_${event.kind}`)}</h4>
       ${hasBody ? this._copy(event.body) : nothing}</div>
       <div class="meta">${event.status_code ? html`<span>HTTP ${event.status_code}</span>` : nothing}
         ${event.business_code !== undefined ? html`<span>${this.t("debug_business_code")}: ${event.business_code}</span>` : nothing}
         ${event.data_size !== undefined ? html`<span>${event.data_size} B</span>` : nothing}</div>
       ${hasBody ? html`<pre>${json(event.body)}</pre>${this._values(event.body)}` :
-        html`<p class="help">${this.t(event.truncated ? "debug_truncated" : "debug_body_omitted")} ${event.body_format || ""}</p>`}</div>`;
+        html`<p class="help">${this.t(bodylessControl ? "debug_control_no_body" : event.truncated ? "debug_truncated" : "debug_body_omitted")} ${event.body_format || ""}</p>`}</div>`;
   }
   _groups() {
     const groups = new Map();

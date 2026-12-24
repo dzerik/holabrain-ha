@@ -41,6 +41,7 @@ function backend() {
       {id: 2, at: "2026-01-01T10:00:00Z", transport: "http", kind: "request", direction: "out",
        exchange_id: "pair-demo", model: "MODEL001", path: "/v1/product/function/dict/get",
        body_format: "json", body: {model: "MODEL001"}, level: "debug"},
+      {id: 3, at: "2026-01-01T10:00:02Z", transport: "mqtt", kind: "pingresp", direction: "in", level: "debug"},
     ];
   }
   const response = (data) => {
@@ -157,6 +158,12 @@ window.runDebugChecks = async () => {
   await until(() => exchange.textContent.includes('"code"'), "Expanded bodies are rendered");
   assert(exchange.textContent.includes("MODEL001") && exchange.textContent.includes('"code"'), "Out-of-order request and response are paired");
   checks.push("capture start, scroll pause, paired request/response bodies");
+  const control = root.querySelector(".event");
+  control.open = true;
+  await until(() => control.textContent.includes("MQTT control packet has no body."),
+    "A bodyless keepalive is identified as a control packet");
+  assert(control.querySelector("h4").textContent === "PINGRESP — keepalive response",
+    "Control events have readable names");
 
   state.release = null; state.hold = "entry-a";
   await until(() => state.release, "Active capture poll is held");
