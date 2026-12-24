@@ -183,7 +183,7 @@ def sanitize_trace(event: TraceEvent) -> dict[str, Any]: ...
 
 Append copies and applies shared redaction before storage even if its caller already sanitized the event. `sanitize_trace` additionally enforces protocol/body-route policy before append. Read returns `generation`, `events`, `next_cursor`, `dropped`, `reset`; event IDs are monotonically increasing, selected-entry cursor paging never skips another matching event. Default limit 200, maximum 1000 for export. Clearing affects that entry alone and changes its generation. Topic index is separate, up to 1000 distinct valid topics per entry, excluded from read/export.
 
-- [ ] Write RED tests for isolation, mutation after append/read, selected-entry clear, old cursor after reset, evictions and UTF-8 byte budget. Use a two-event journal to pin eviction:
+- [x] Write RED tests for isolation, mutation after append/read, selected-entry clear, old cursor after reset, evictions and UTF-8 byte budget. Use a two-event journal to pin eviction:
 
 ```python
 def test_eviction_and_clear_are_entry_scoped():
@@ -197,8 +197,8 @@ def test_eviction_and_clear_are_entry_scoped():
 ```
 
 Privacy tests use nested/case-varied token/password/certificate fields, PEM-shaped synthetic text, private identifiers and oversized JSON. Test the stored/read/exported result, not only a sanitizer return. Non-JSON/cut wire bodies expose format/size, not a partly redacted raw preview. Sanitized events remain valid JSON and at most 8192 UTF-8 bytes.
-- [ ] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_journal.py`; record RED, then implement sanitization-before-store, bounded serialization and cursor behavior. Keep the existing diagnostics/snapshots unchanged through shared constant extraction.
-- [ ] Run journal, diagnostics and snapshots tests plus Ruff/full suite once. Internal helper checkpoint target 0.24.1; commit `refactor: prepare bounded sanitized debug storage`.
+- [x] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_journal.py`; record RED, then implement sanitization-before-store, bounded serialization and cursor behavior. Keep the existing diagnostics/snapshots unchanged through shared constant extraction.
+- [x] Run journal, diagnostics and snapshots tests plus Ruff/full suite once. Internal helper checkpoint target 0.24.1; commit `refactor: prepare bounded sanitized debug storage`.
 
 ### Task 4: HA capture manager, actions and active-client publication
 
