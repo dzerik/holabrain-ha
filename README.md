@@ -462,10 +462,11 @@ Full explanation, including the "use a separate account" workaround:
 ## How status arrives
 
 Each appliance is subscribed to over a cloud push channel (MQTT with its own client
-certificate), which delivers a frame the moment something changes — a stage change shows up in
-Home Assistant in about a second. A 60-second poll is the fallback, and it is skipped while
-push is healthy, which is also what keeps the integration out of the session contention
-described above.
+certificate). Incoming status values update Home Assistant without waiting for a poll.
+The 60-second fallback poll in exclusive mode is skipped only while every appliance has
+delivered a non-retained status message within the last 20 minutes. Heartbeats, online/offline
+events and broker keepalives do not prove that values are current and cannot extend that
+window. Cooperative mode still leaves scheduled cloud polling off.
 
 When the cloud is unreachable, a single failed poll is absorbed (the cloud does fail an
 occasional query), but three in a row mark the entities `unavailable` rather than serving

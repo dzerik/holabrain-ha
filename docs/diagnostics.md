@@ -63,11 +63,25 @@ Appliance identifiers and full topics are omitted from frame metadata.
 | `last_explicit_online` | Last online value supplied by the vendor, with its source and UTC receipt time. An HTTP default leaves this observation intact. |
 
 Receipt times come from Home Assistant's clock. The report can show a received MQTT status
-frame before the first full status is cached for that appliance. A heartbeat from any
-appliance in the current inventory can keep the connection healthy while its status stays
-unchanged. Traffic from removed or unknown appliances does not suppress recovery polling.
+frame before the first full status is cached for that appliance. A heartbeat proves presence,
+not fresh status values. Exclusive-mode polling is suppressed only while every current
+appliance has delivered non-retained status within 20 minutes on the active connection.
+Heartbeats, online-only events, metadata and retained snapshots cannot renew that window.
+Traffic from removed or unknown appliances cannot suppress recovery polling.
 Freshness fields are diagnostic. Entity availability still follows the cached online flag
 and the existing poll failure grace, with no universal status age limit.
+
+Status in `query`, `change` or `deviceStatus` is accepted as an object or nested JSON string;
+invalid envelopes are ignored. The `/hbt` channel marks an appliance online and `/will`
+marks it offline, independently of their bodies. These events update online provenance,
+not `last_status_push_at`. Commands still use HTTP and their optimistic local updates do
+not count as observed MQTT status.
+
+The additional `<region>/midea/dev/<appliance>` subscription is diagnostic: related Dollin
+integrations use this channel, but its payload dialect is not established for every model.
+Incoming traffic is captured while recording; it does not change appliance values or
+suppress HTTP polling. Its SUBACK is optional during certificate renewal. The panel lists
+it as `midea/dev` with source `diagnostic`.
 
 ### Check the MQTT certificate
 

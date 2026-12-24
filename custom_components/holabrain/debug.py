@@ -263,6 +263,13 @@ class DebugManager:
                     "channel": topic.rsplit("/", 1)[-1],
                     "source": "inventory",
                 }
+            for topic in coordinator.client.diagnostic_topics(code):
+                known[topic] = {
+                    "topic": topic,
+                    "device_ref": reference,
+                    "channel": "midea/dev",
+                    "source": "diagnostic",
+                }
         for topic in self.journal.topics(entry_id):
             known.setdefault(topic, {"topic": topic, "source": "observed"})
         result["topics"] = list(known.values())

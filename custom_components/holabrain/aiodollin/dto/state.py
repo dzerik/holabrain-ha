@@ -12,6 +12,7 @@ new immutable state so the coordinator never mutates shared data.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
@@ -64,6 +65,14 @@ def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
     flat: dict[str, Any] = {}
     online = None
     for key, value in payload.items():
+        if key in {"query", "change", "deviceStatus"}:
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except (ValueError, RecursionError):
+                    continue
+            if not isinstance(value, dict):
+                continue
         if key == "onlineChange" and isinstance(value, dict):
             online = parse_online(value.get("online"))
         elif key == "online" or not isinstance(value, dict):

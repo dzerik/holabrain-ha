@@ -14,13 +14,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.holabrain.const import DEFAULT_SCAN_INTERVAL
 from custom_components.holabrain.coordinator import PUSH_SILENCE_LIMIT
-from tests.conftest import DISHWASHER_CODE, FakeCloud, MqttSpy
+from tests.conftest import DISHWASHER_CODE, LAMP_CODE, FakeCloud, MqttSpy
 
 DEV_TOPIC = f"eu/eu_{DISHWASHER_CODE}/dev"
 HEARTBEAT_TOPIC = f"eu/eu_{DISHWASHER_CODE}/hbt"
@@ -49,22 +50,68 @@ async def test_a_live_push_channel_stops_the_polling(
     assert cloud.calls(FakeCloud.QUERY) == before
 
 
-async def test_a_heartbeat_alone_is_enough_to_keep_polling_off(
-    hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy
+async def test_a_heartbeat_alone_keeps_http_status_polling(
+    hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy,
 ) -> None:
-    """An idle appliance sends no state, only heartbeats — that must still count as alive.
-
-    Otherwise every appliance that simply sits idle would drag the integration back into
-    polling, which is exactly the state where the session conflict happens.
-    """
     assert await setup_integration()
     mqtt_spy.last.deliver(HEARTBEAT_TOPIC, {"hbt": 1})
     await hass.async_block_till_done()
-
     before = cloud.calls(FakeCloud.QUERY)
     await _poll(hass, times=3)
+    assert cloud.calls(FakeCloud.QUERY) > before
 
+
+@pytest.mark.parametrize("payload", [
+    {"onlineChange": {"online": 1}},
+    {"msgId": 123, "thingCode": DISHWASHER_CODE},
+    {"query": '{"broken":'},
+])
+async def test_frames_without_status_values_keep_http_polling(
+    hass, setup_integration, cloud, push, payload,
+):
+    assert await setup_integration()
+    await push(DEV_TOPIC, payload)
+    before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
+    assert cloud.calls(FakeCloud.QUERY) > before
+
+
+async def test_one_appliance_cannot_suppress_another_appliances_status_poll(
+    hass, setup_integration, cloud, push,
+):
+    cloud.add_lamp()
+    assert await setup_integration()
+    await push(DEV_TOPIC, {"query": {"washingState": "2"}})
+    before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
+    assert cloud.calls(FakeCloud.QUERY) > before
+    await push(f"eu/eu_{LAMP_CODE}/dev", {"query": {"power": "1"}})
+    before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
     assert cloud.calls(FakeCloud.QUERY) == before
+
+
+async def test_heartbeats_do_not_extend_the_age_of_mqtt_status(
+    hass, setup_integration, cloud, push, freezer,
+):
+    assert await setup_integration()
+    await push(DEV_TOPIC, {"query": {"washingState": "2"}})
+    freezer.move_to(dt_util.utcnow() + PUSH_SILENCE_LIMIT + timedelta(seconds=1))
+    await push(HEARTBEAT_TOPIC, {})
+    before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
+    assert cloud.calls(FakeCloud.QUERY) > before
+
+
+async def test_a_retained_snapshot_does_not_prove_current_status_delivery(
+    hass, setup_integration, cloud, mqtt_spy,
+):
+    assert await setup_integration()
+    mqtt_spy.last.deliver(DEV_TOPIC, {"query": {"washingState": "2"}}, retain=True)
+    await hass.async_block_till_done()
+    before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
+    assert cloud.calls(FakeCloud.QUERY) > before
 
 
 async def test_polling_resumes_when_push_goes_silent(
@@ -107,13 +154,14 @@ async def test_disconnected_push_no_longer_suppresses_polling(
     hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy, push
 ) -> None:
     assert await setup_integration()
-    await push(HEARTBEAT_TOPIC, {"hbt": 1})
+    await push(DEV_TOPIC, {"status": {"washingState": "2"}})
     before = cloud.calls(FakeCloud.QUERY)
+    await _poll(hass)
+    assert cloud.calls(FakeCloud.QUERY) == before
 
     mqtt_spy.last.broker_disconnected()
     await hass.async_block_till_done()
     await _poll(hass)
-
     assert cloud.calls(FakeCloud.QUERY) > before
 
 
