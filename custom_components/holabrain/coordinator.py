@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import time
@@ -36,7 +37,7 @@ from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from ssl import SSLContext
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -44,6 +45,7 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
     HomeAssistantError,
+    ServiceValidationError,
 )
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
@@ -68,6 +70,8 @@ from .aiodollin.api.catalog import DeviceCatalog
 from .aiodollin.api.statistics import PERIOD_MONTH, PERIOD_YEAR, ConsumptionReport
 from .aiodollin.const import MQTT_CHANNELS
 from .aiodollin.dto.state import parse_online, push_fields
+from .aiodollin.exceptions import MqttPublishError
+from .aiodollin.trace import TraceEvent
 from .aiodollin.transport.mqtt import MqttClient, MqttFrame
 from .aiodollin.transport.ssl import build_client_ssl_context
 from .conditions import resolve_state
@@ -83,6 +87,11 @@ from .freshness import FrameReceipt, Freshness, OnlineSource, PushChannel, State
 from .push import GapFrame, PushCertificate
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
 from .snapshots import SnapshotStore
+
+if TYPE_CHECKING:
+    from .debug import DebugBinding
+
+MQTT_PUBLISH_TIMEOUT = 10.0
 
 _PUSH_METADATA = frozenset(
     {"_raw", "_value", "hbt", "metadata", "retain", "timestamp", "ts", "will"}
@@ -221,7 +230,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     """Owns the cloud client, device inventory, capabilities and the push connection."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, client: DollinClient
+        self, hass: HomeAssistant, entry: ConfigEntry, client: DollinClient,
+        *, debug_binding: DebugBinding | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -236,6 +246,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         )
         self._entry = entry
         self._client = client
+        self._debug_binding = debug_binding
+        self._publish_waiter: asyncio.Future[bool] | None = None
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
@@ -275,6 +287,60 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     @property
     def client(self) -> DollinClient:
         return self._client
+
+    @callback
+    def _emit_debug(self, event: TraceEvent) -> None:
+        if self._debug_binding is not None:
+            self._debug_binding.emit(event)
+
+    def _debug_link(self, state: str) -> None:
+        self._emit_debug(TraceEvent(
+            dt_util.utcnow(), "mqtt", "link", "internal",
+            data=json.dumps({"state": state}).encode(),
+        ))
+
+    async def async_publish_mqtt(
+        self, topic: str, payload: bytes, *, qos: int = 0, retain: bool = False
+    ) -> dict[str, Any]:
+        def invalid(key: str) -> ServiceValidationError:
+            return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
+
+        if self._publish_waiter is not None:
+            raise invalid("debug_publish_busy")
+        mqtt, generation = self._mqtt, self._mqtt_generation
+        if self._closed or mqtt is None or not mqtt.connected or not self.push_connected:
+            raise invalid("debug_mqtt_disconnected")
+        try:
+            receipt = mqtt.publish(topic, payload, qos=qos, retain=retain)
+        except ValueError as error:
+            raise invalid("debug_invalid_payload") from error
+        except DollinError as error:
+            if isinstance(error, MqttPublishError):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="debug_publish_rejected",
+                    translation_placeholders={"code": str(error.code)},
+                ) from error
+            raise invalid("debug_publish_unknown") from error
+        waiter = self.hass.async_add_executor_job(receipt.wait, MQTT_PUBLISH_TIMEOUT)
+        self._publish_waiter = waiter
+        try:
+            try:
+                confirmed = await asyncio.shield(waiter)
+            except asyncio.CancelledError:
+                # Cancellation must not release the one-publish slot while Paho still waits.
+                await asyncio.shield(waiter)
+                raise
+            if (
+                not confirmed or self._closed or self._mqtt is not mqtt
+                or self._mqtt_generation is not generation or not mqtt.connected
+            ):
+                raise invalid("debug_publish_unknown")
+            return {
+                "mid": receipt.mid, "qos": qos, "retain": retain,
+                "delivery": "network_sent" if qos == 0 else "broker_acknowledged",
+            }
+        finally:
+            self._publish_waiter = None
 
     @property
     def push_connected(self) -> bool:
@@ -974,6 +1040,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         generation: object,
     ) -> MqttClient:
         """Build a client whose events are scoped to a single connection generation."""
+        self._debug_link("client_prepared")
 
         def enqueue(handler: Callable[..., None], *args: Any) -> None:
             # A queued event can outlive the connection that produced it.
@@ -1018,12 +1085,22 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 return
             enqueue(self._handle_push, frame)
 
+        def trace(event: TraceEvent) -> None:
+            def current() -> bool:
+                return not self._closed and generation is self._mqtt_generation
+
+            if self._debug_binding is not None and current():
+                # Capture ownership is frozen on receipt; MQTT ownership is checked
+                # again on the HA loop, just like the adjacent state dispatch.
+                self._debug_binding.emit(event, valid=current)
+
         return MqttClient(
             endpoint=endpoint,
             port=port,
             client_id=client_id,
             ssl_context=ssl_context,
             on_frame=receive,
+            trace_sink=trace,
             on_connect=lambda reason: enqueue(self._set_push_connected, reason == 0),
             on_disconnect=lambda _reason: enqueue(self._set_push_connected, False),
         )
@@ -1037,6 +1114,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self._mqtt_generation = generation
         self._push_connected = mqtt is not None and mqtt.connected
         self._connection_receipts.clear()
+        self._debug_link("client_activated" if mqtt is not None else "client_closed")
         return previous
 
     @callback
@@ -1046,6 +1124,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         # Recheck on the loop: a queued callback may outlive its connection.
         if not self._closed and generation is self._mqtt_generation:
             handler(*args)
+        else:
+            self._debug_link("inactive_callback_ignored")
 
     @callback
     def _set_push_connected(self, connected: bool) -> None:
@@ -1173,6 +1253,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     async def async_shutdown(self) -> None:
         """Invalidate callbacks and join renewal before removing active credentials."""
         self._closed = True
+        if self._debug_binding is not None:
+            await self._debug_binding.async_close()
         cancelled = self._cancel_exclusive_tasks()
         mqtt = self._activate_push(None, None)
         self.snapshots.clear()
@@ -1180,6 +1262,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self._unsub_revalidate()
             self._unsub_revalidate = None
         await self.push_certificate.async_close(mqtt)
+        if self._publish_waiter is not None:
+            await asyncio.shield(self._publish_waiter)
         if cancelled:
             await asyncio.gather(*cancelled, return_exceptions=True)
         await super().async_shutdown()

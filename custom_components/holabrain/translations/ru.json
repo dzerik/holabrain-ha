@@ -105,6 +105,80 @@
           "description": "Код категории, например 0xE1 для посудомойки."
         }
       }
+    },
+    "debug_info": {
+      "name": "Прочитать отладочные данные",
+      "description": "Прочитать сохранённое состояние связи, известные темы и обезличенные события.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Аккаунт HolaBrain",
+          "description": "Аккаунт HolaBrain."
+        },
+        "after": {
+          "name": "Курсор",
+          "description": "Курсор."
+        },
+        "generation": {
+          "name": "Поколение журнала",
+          "description": "Поколение журнала."
+        },
+        "limit": {
+          "name": "Лимит событий",
+          "description": "Лимит событий."
+        },
+        "export": {
+          "name": "Выгрузить журнал",
+          "description": "Выгрузить журнал."
+        }
+      }
+    },
+    "debug_capture": {
+      "name": "Управлять записью отладки",
+      "description": "Начать, остановить или очистить запись выбранного аккаунта.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Аккаунт HolaBrain",
+          "description": "Аккаунт HolaBrain."
+        },
+        "action": {
+          "name": "Действие",
+          "description": "Действие."
+        },
+        "duration_minutes": {
+          "name": "Продолжительность (минуты)",
+          "description": "Продолжительность (минуты)."
+        }
+      }
+    },
+    "mqtt_publish": {
+      "name": "Отправить сообщение MQTT",
+      "description": "Отправить один раз через активное облачное соединение. Подтверждение брокера не означает исполнение прибором.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Аккаунт HolaBrain",
+          "description": "Аккаунт HolaBrain."
+        },
+        "topic": {
+          "name": "Тема",
+          "description": "Тема."
+        },
+        "payload": {
+          "name": "Сообщение",
+          "description": "Сообщение."
+        },
+        "payload_format": {
+          "name": "Формат сообщения",
+          "description": "Формат сообщения."
+        },
+        "qos": {
+          "name": "QoS",
+          "description": "QoS."
+        },
+        "retain": {
+          "name": "Retain",
+          "description": "Retain."
+        }
+      }
     }
   },
   "config": {
@@ -603,6 +677,24 @@
     },
     "debug_model_query_failed": {
       "message": "Облако не вернуло профиль модели (код: {code})."
+    },
+    "debug_invalid_duration": {
+      "message": "Продолжительность записи должна быть от 1 до 60 минут."
+    },
+    "debug_invalid_payload": {
+      "message": "Некорректное сообщение: нужен JSON или текст UTF-8 размером до 64 KiB."
+    },
+    "debug_publish_busy": {
+      "message": "Предыдущая отправка MQTT ещё выполняется."
+    },
+    "debug_mqtt_disconnected": {
+      "message": "MQTT не подключён."
+    },
+    "debug_publish_unknown": {
+      "message": "Доставка MQTT неизвестна: подтверждение не получено либо соединение изменилось. Интеграция не повторяла отправку."
+    },
+    "debug_publish_rejected": {
+      "message": "Отправка MQTT отклонена (код: {code}). Доставка может быть неизвестна; интеграция не повторяла отправку."
     }
   },
   "issues": {

@@ -105,6 +105,80 @@
           "description": "Tur kodi, masalan idish yuvish mashinasi uchun 0xE1."
         }
       }
+    },
+    "debug_info": {
+      "name": "Nosozliklarni aniqlash maʼlumotlarini oʻqish",
+      "description": "Saqlangan ulanish holati, maʼlum mavzular va shaxssizlantirilgan hodisalarni oʻqish.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        },
+        "after": {
+          "name": "Kursor",
+          "description": "Kursor."
+        },
+        "generation": {
+          "name": "Jurnal avlodi",
+          "description": "Jurnal avlodi."
+        },
+        "limit": {
+          "name": "Hodisalar chegarasi",
+          "description": "Hodisalar chegarasi."
+        },
+        "export": {
+          "name": "Jurnalni eksport qilish",
+          "description": "Jurnalni eksport qilish."
+        }
+      }
+    },
+    "debug_capture": {
+      "name": "Diagnostika yozuvini boshqarish",
+      "description": "Tanlangan hisob yozuvini boshlash, toʻxtatish yoki tozalash.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        },
+        "action": {
+          "name": "Amal",
+          "description": "Amal."
+        },
+        "duration_minutes": {
+          "name": "Davomiylik (daqiqa)",
+          "description": "Davomiylik (daqiqa)."
+        }
+      }
+    },
+    "mqtt_publish": {
+      "name": "MQTT xabarini yuborish",
+      "description": "Faol bulut ulanishi orqali bir marta yuborish. Broker tasdigʻi qurilma bajarganini anglatmaydi.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        },
+        "topic": {
+          "name": "Mavzu",
+          "description": "Mavzu."
+        },
+        "payload": {
+          "name": "Xabar",
+          "description": "Xabar."
+        },
+        "payload_format": {
+          "name": "Xabar formati",
+          "description": "Xabar formati."
+        },
+        "qos": {
+          "name": "QoS",
+          "description": "QoS."
+        },
+        "retain": {
+          "name": "Retain",
+          "description": "Retain."
+        }
+      }
     }
   },
   "config": {
@@ -603,6 +677,24 @@
     },
     "debug_model_query_failed": {
       "message": "Bulut model profilini qaytara olmadi (kod: {code})."
+    },
+    "debug_invalid_duration": {
+      "message": "Yozish davomiyligi 1 dan 60 daqiqagacha boʻlishi kerak."
+    },
+    "debug_invalid_payload": {
+      "message": "Xabar notoʻgʻri: 64 KiB gacha JSON yoki UTF-8 matni kerak."
+    },
+    "debug_publish_busy": {
+      "message": "Oldingi MQTT yuborilishi hali davom etmoqda."
+    },
+    "debug_mqtt_disconnected": {
+      "message": "MQTT ulanmagan."
+    },
+    "debug_publish_unknown": {
+      "message": "MQTT yetkazilishi nomaʼlum: tasdiq olinmadi yoki ulanish oʻzgardi. Integratsiya xabarni qayta yubormadi."
+    },
+    "debug_publish_rejected": {
+      "message": "MQTT yuborilishi rad etildi (kod: {code}). Yetkazilish nomaʼlum boʻlishi mumkin; integratsiya qayta yubormadi."
     }
   },
   "issues": {

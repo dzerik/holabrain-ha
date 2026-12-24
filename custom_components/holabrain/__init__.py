@@ -25,6 +25,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import HolabrainCoordinator, async_cleanup_entry_storage
+from .debug import get_debug_manager
 from .debug_services import async_setup_debug_services
 from .http_client import async_create_http_client
 from .panel import (
@@ -88,44 +89,37 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HolabrainConfigEntry) -> bool:
     """Set up HolaBrain from a config entry."""
     http = async_create_http_client()
-    # The session is persisted in the config entry: logging in on every restart is slow and
-    # is exactly the pattern a cloud throttles. The stored token is reused until the cloud
-    # rejects it, at which point the auth manager logs in again.
-    device_id = entry.data.get("device_id") or generate_device_id()
-    if entry.data.get("device_id") != device_id:
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "device_id": device_id}
-        )
-    client = DollinClient.create(
-        http,
-        ConfigEntryTokenStore(hass, entry),
-        region=entry.data.get(CONF_REGION, DEFAULT_REGION),
-        account=entry.data.get(CONF_ACCOUNT, ""),
-        password=entry.data.get("password", ""),
-        country=entry.data.get("country", "RU"),
-        device_id=device_id,
-    )
-    coordinator = HolabrainCoordinator(hass, entry, client)
+    binding = get_debug_manager(hass).bind_entry(entry.entry_id)
+    coordinator = None
     try:
+        # Reuse the persisted session; logging in on every restart causes cloud contention.
+        device_id = entry.data.get("device_id") or generate_device_id()
+        if entry.data.get("device_id") != device_id:
+            hass.config_entries.async_update_entry(
+                entry, data={**entry.data, "device_id": device_id}
+            )
+        client = DollinClient.create(
+            http, ConfigEntryTokenStore(hass, entry),
+            region=entry.data.get(CONF_REGION, DEFAULT_REGION),
+            account=entry.data.get(CONF_ACCOUNT, ""), password=entry.data.get("password", ""),
+            country=entry.data.get("country", "RU"), device_id=device_id, trace_sink=binding.emit,
+        )
+        coordinator = HolabrainCoordinator(hass, entry, client, debug_binding=binding)
         await coordinator.async_config_entry_first_refresh()
-    except Exception:
-        # The first refresh may fail *after* the coordinator has opened the push connection
-        # and armed its timers — a cloud that answers the inventory but not the status is
-        # exactly that case. Home Assistant retries the setup every 30 seconds, so leaving
-        # them behind would pile up a TLS connection and a timer per attempt.
-        await coordinator.async_shutdown()
+        entry.runtime_data = HolabrainData(coordinator=coordinator, client=client, http=http)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        await async_register_static_path(hass)
+        await _async_sync_panel(hass, extra=entry)
+        entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+        return True
+    except BaseException:
+        # Setup can fail after opening push or forwarding platforms. Invalidate trace
+        # ownership even on cancellation before joining the other background resources.
+        await binding.async_close()
+        if coordinator is not None:
+            await coordinator.async_shutdown()
         await http.aclose()
         raise
-
-    entry.runtime_data = HolabrainData(coordinator=coordinator, client=client, http=http)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    # Frontend assets are served whenever the integration is loaded: the dashboard card
-    # is a separate opt-in from the sidebar panel and must stay reachable either way.
-    await async_register_static_path(hass)
-    await _async_sync_panel(hass, extra=entry)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HolabrainConfigEntry) -> bool:

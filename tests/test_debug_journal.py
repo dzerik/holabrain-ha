@@ -147,3 +147,15 @@ def test_deep_payload_and_nonfinite_numbers_still_produce_safe_json():
     journal.append("a", {"value": value, "number": float("inf")})
     result = journal.read("a")
     assert "deep-canary" not in json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("nested", [
+    '{"accessToken":"encoded-canary"}',
+    '[{"password":"encoded-canary"}]',
+    '{"password":"encoded-canary',
+    json.dumps({"data": json.dumps({"token": "encoded-canary"})}),
+])
+def test_json_encoded_strings_are_redacted_before_storage(nested):
+    journal = DebugJournal()
+    journal.append("a", {"body": {"data": nested}})
+    assert b"encoded-canary" not in encoded(journal.read("a"))

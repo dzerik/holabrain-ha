@@ -146,6 +146,40 @@ Check these fields before sharing:
 - **Snapshot labels** are copied from the text you enter. Use labels such as `idle` or
   `running` and review them before posting the report.
 
+### Capture transport events through actions
+
+Administrators can use **Developer tools → Actions** without changing Python log levels:
+
+```yaml
+action: holabrain.debug_capture
+data:
+  config_entry_id: YOUR_ENTRY_ID
+  action: start
+  duration_minutes: 15
+```
+
+Call `holabrain.debug_info` with the same `config_entry_id` to read cached connection
+state, appliance freshness, known MQTT topics and a journal page. Pass `after` and
+`generation` from the previous page for incremental reads; `export: true` returns only
+the sanitized journal. Reading these actions performs no cloud requests. Use
+`debug_capture` with `action: stop` or `action: clear` to stop recording or clear that
+account's journal. Clearing keeps an active capture running. Reloading stops its capture.
+
+Capture is off by default, lasts 1–60 minutes, and shares a limit of 1000 events / 4 MiB
+across accounts. Each event is at most 8 KiB. Device command/query and model dictionary
+JSON bodies are paired by `exchange_id`; authentication and certificate bodies and all
+headers are excluded. Secrets in nested JSON strings are also removed. Non-JSON or cut
+wire bodies show format/size without a raw preview. The response includes eviction counts.
+
+`holabrain.mqtt_publish` requires an account, `topic` and `payload`. Choose a known topic
+from `debug_info` or enter a valid custom topic; broker ACLs still apply. JSON mode
+normalizes JSON, while `payload_format: text` preserves exact UTF-8 bytes, including an
+empty message. The limit is 64 KiB; topics allow up to 1024 UTF-8 bytes without NUL,
+`+` or `#`. QoS defaults to 0 and retain to false. Retain stores the message at the broker.
+Only one send may wait per account, for at most 10 seconds, through the active client.
+QoS 0 confirms a network write; QoS 1/2 confirms the broker handshake. A disconnect or
+timeout means unknown delivery; the integration does not retry or invent a device state.
+
 ## 2. Enable debug logs
 
 Diagnostics show the current state. A log shows the sequence that led to it — needed for

@@ -110,6 +110,16 @@ def redact_debug_value(value: object) -> object:
         if isinstance(item, str):
             if "-----BEGIN " in item:
                 return _MASK
+            if item.lstrip().startswith(("{", "[")):
+                # The model dictionary nests its JSON document inside a JSON string.
+                # Invalid/cut nested documents cannot safely supply a raw preview.
+                if len(item) > 65536:
+                    return "<oversized JSON string>"
+                try:
+                    nested = json.loads(item)
+                except (ValueError, RecursionError):
+                    return "<unparsed JSON text>"
+                return json.dumps(walk(nested, depth + 1), ensure_ascii=False)
             return item if len(item) <= 16384 else item[:16384] + "<string limit>"
         if isinstance(item, float) and not math.isfinite(item):
             return None

@@ -105,6 +105,80 @@
           "description": "Санат коды, мысалы ыдыс жуғыш үшін 0xE1."
         }
       }
+    },
+    "debug_info": {
+      "name": "Жөндеу деректерін оқу",
+      "description": "Сақталған қосылым күйін, белгілі тақырыптар мен жасырындандырылған оқиғаларды оқу.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain есептік жазбасы",
+          "description": "HolaBrain есептік жазбасы."
+        },
+        "after": {
+          "name": "Курсор",
+          "description": "Курсор."
+        },
+        "generation": {
+          "name": "Журнал нұсқасы",
+          "description": "Журнал нұсқасы."
+        },
+        "limit": {
+          "name": "Оқиғалар шегі",
+          "description": "Оқиғалар шегі."
+        },
+        "export": {
+          "name": "Журналды экспорттау",
+          "description": "Журналды экспорттау."
+        }
+      }
+    },
+    "debug_capture": {
+      "name": "Жөндеу жазбасын басқару",
+      "description": "Таңдалған есептік жазбаның жазбасын бастау, тоқтату немесе тазалау.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain есептік жазбасы",
+          "description": "HolaBrain есептік жазбасы."
+        },
+        "action": {
+          "name": "Әрекет",
+          "description": "Әрекет."
+        },
+        "duration_minutes": {
+          "name": "Ұзақтығы (минут)",
+          "description": "Ұзақтығы (минут)."
+        }
+      }
+    },
+    "mqtt_publish": {
+      "name": "MQTT хабарын жіберу",
+      "description": "Белсенді бұлттық қосылым арқылы бір рет жіберу. Брокердің растауы құрылғының орындағанын білдірмейді.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain есептік жазбасы",
+          "description": "HolaBrain есептік жазбасы."
+        },
+        "topic": {
+          "name": "Тақырып",
+          "description": "Тақырып."
+        },
+        "payload": {
+          "name": "Хабар",
+          "description": "Хабар."
+        },
+        "payload_format": {
+          "name": "Хабар пішімі",
+          "description": "Хабар пішімі."
+        },
+        "qos": {
+          "name": "QoS",
+          "description": "QoS."
+        },
+        "retain": {
+          "name": "Retain",
+          "description": "Retain."
+        }
+      }
     }
   },
   "config": {
@@ -603,6 +677,24 @@
     },
     "debug_model_query_failed": {
       "message": "Бұлт модель профилін қайтара алмады (код: {code})."
+    },
+    "debug_invalid_duration": {
+      "message": "Жазу ұзақтығы 1 мен 60 минут аралығында болуы керек."
+    },
+    "debug_invalid_payload": {
+      "message": "Хабар қате: 64 KiB дейінгі JSON немесе UTF-8 мәтіні қажет."
+    },
+    "debug_publish_busy": {
+      "message": "Алдыңғы MQTT жіберілімі әлі орындалуда."
+    },
+    "debug_mqtt_disconnected": {
+      "message": "MQTT қосылмаған."
+    },
+    "debug_publish_unknown": {
+      "message": "MQTT жеткізілімі белгісіз: растау алынбады немесе қосылым өзгерді. Интеграция хабарды қайта жібермеді."
+    },
+    "debug_publish_rejected": {
+      "message": "MQTT жіберілімі қабылданбады (код: {code}). Жеткізілім белгісіз болуы мүмкін; интеграция қайта жібермеді."
     }
   },
   "issues": {

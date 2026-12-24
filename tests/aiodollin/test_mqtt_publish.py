@@ -77,6 +77,7 @@ def test_publish_disconnected_and_queue_failure_are_typed(mqtt):
     with pytest.raises(NetworkError) as err:
         client.publish("topic", b"secret")
     assert "secret" not in str(err.value)
+    assert err.value.code == 15
 
 
 def test_raw_trace_and_single_legacy_state_delivery(mqtt):

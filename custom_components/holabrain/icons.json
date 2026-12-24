@@ -169,6 +169,15 @@
     },
     "unbind_device": {
       "service": "mdi:link-off"
+    },
+    "debug_info": {
+      "service": "mdi:bug-outline"
+    },
+    "debug_capture": {
+      "service": "mdi:record-circle-outline"
+    },
+    "mqtt_publish": {
+      "service": "mdi:send"
     }
   }
 }

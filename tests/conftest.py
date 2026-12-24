@@ -493,6 +493,11 @@ class FakeMqttBroker:
         self.connect_error: Exception | None = None
         self.auto_connect = True
         self.on_subscribe: Callable[[FakeMqttBroker, str], None] | None = None
+        self._trace_sink = kwargs.get("trace_sink")
+        self.publishes: list[tuple[str, bytes, int, bool]] = []
+        self.publish_infos: list[Any] = []
+        self.auto_publish_ack = True
+        self.publish_error: Exception | None = None
 
     def connect(self) -> None:
         self.connect_calls += 1
@@ -527,8 +532,41 @@ class FakeMqttBroker:
         self.disconnect_calls += 1
         self.broker_disconnected()
 
+    def publish(self, topic: str, payload: bytes, *, qos: int = 0, retain: bool = False):
+        from paho.mqtt.client import MQTTMessageInfo
+
+        from custom_components.holabrain.aiodollin.exceptions import NetworkError
+        from custom_components.holabrain.aiodollin.trace import TraceEvent
+        from custom_components.holabrain.aiodollin.transport.mqtt import PublishReceipt
+
+        if self.publish_error is not None:
+            raise self.publish_error
+        if not self.connected:
+            raise NetworkError("MQTT disconnected")
+        self.publishes.append((topic, payload, qos, retain))
+        info = MQTTMessageInfo(len(self.publishes))
+        info.rc = 0
+        self.publish_infos.append(info)
+        if self.auto_publish_ack:
+            info._set_as_published()
+        if self._trace_sink is not None:
+            self._trace_sink(TraceEvent(
+                datetime.now(UTC), "mqtt", "tx", "out", topic=topic, data=payload,
+                mid=info.mid, qos=qos, retain=retain,
+            ))
+        return PublishReceipt(info, qos)
+
+    def ack_publish(self) -> None:
+        self.publish_infos[-1]._set_as_published()
+
     def deliver(self, topic: str, payload: dict[str, Any], *, retain: bool = False) -> None:
         """Hand a frame to the coordinator the way paho does — off the event loop thread."""
+        if self._trace_sink is not None:
+            from custom_components.holabrain.aiodollin.trace import TraceEvent
+            self._trace_sink(TraceEvent(
+                datetime.now(UTC), "mqtt", "rx", "in", topic=topic,
+                data=json.dumps(payload).encode(), retain=retain,
+            ))
         if self._on_frame is not None:
             self._on_frame(MqttFrame(topic, payload, retain, datetime.now(UTC)))
         elif self._on_message is not None:

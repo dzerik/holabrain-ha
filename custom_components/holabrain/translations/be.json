@@ -105,6 +105,80 @@
           "description": "Код катэгорыі, напрыклад 0xE1 для посудамыйкі."
         }
       }
+    },
+    "debug_info": {
+      "name": "Прачытаць адладачныя даныя",
+      "description": "Прачытаць захаваны стан злучэння, вядомыя тэмы і абязлічаныя падзеі.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Акаўнт HolaBrain",
+          "description": "Акаўнт HolaBrain."
+        },
+        "after": {
+          "name": "Курсор",
+          "description": "Курсор."
+        },
+        "generation": {
+          "name": "Пакаленне журнала",
+          "description": "Пакаленне журнала."
+        },
+        "limit": {
+          "name": "Ліміт падзей",
+          "description": "Ліміт падзей."
+        },
+        "export": {
+          "name": "Экспартаваць журнал",
+          "description": "Экспартаваць журнал."
+        }
+      }
+    },
+    "debug_capture": {
+      "name": "Кіраваць запісам адладкі",
+      "description": "Пачаць, спыніць або ачысціць запіс выбранага акаўнта.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Акаўнт HolaBrain",
+          "description": "Акаўнт HolaBrain."
+        },
+        "action": {
+          "name": "Дзеянне",
+          "description": "Дзеянне."
+        },
+        "duration_minutes": {
+          "name": "Працягласць (хвіліны)",
+          "description": "Працягласць (хвіліны)."
+        }
+      }
+    },
+    "mqtt_publish": {
+      "name": "Адправіць паведамленне MQTT",
+      "description": "Адправіць адзін раз праз актыўнае воблачнае злучэнне. Пацвярджэнне брокера не азначае выканання прыборам.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Акаўнт HolaBrain",
+          "description": "Акаўнт HolaBrain."
+        },
+        "topic": {
+          "name": "Тэма",
+          "description": "Тэма."
+        },
+        "payload": {
+          "name": "Паведамленне",
+          "description": "Паведамленне."
+        },
+        "payload_format": {
+          "name": "Фармат паведамлення",
+          "description": "Фармат паведамлення."
+        },
+        "qos": {
+          "name": "QoS",
+          "description": "QoS."
+        },
+        "retain": {
+          "name": "Retain",
+          "description": "Retain."
+        }
+      }
     }
   },
   "config": {
@@ -603,6 +677,24 @@
     },
     "debug_model_query_failed": {
       "message": "Воблака не вярнула профіль мадэлі (код: {code})."
+    },
+    "debug_invalid_duration": {
+      "message": "Працягласць запісу павінна быць ад 1 да 60 хвілін."
+    },
+    "debug_invalid_payload": {
+      "message": "Некарэктнае паведамленне: патрэбны JSON або тэкст UTF-8 да 64 KiB."
+    },
+    "debug_publish_busy": {
+      "message": "Папярэдняя адпраўка MQTT яшчэ выконваецца."
+    },
+    "debug_mqtt_disconnected": {
+      "message": "MQTT не падключаны."
+    },
+    "debug_publish_unknown": {
+      "message": "Дастаўка MQTT невядомая: пацвярджэнне не атрымана або злучэнне змянілася. Інтэграцыя не паўтарала адпраўку."
+    },
+    "debug_publish_rejected": {
+      "message": "Адпраўка MQTT адхілена (код: {code}). Дастаўка можа быць невядомай; інтэграцыя не паўтарала адпраўку."
     }
   },
   "issues": {

@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
-from ..exceptions import NetworkError
+from ..exceptions import MqttPublishError, NetworkError
 from ..redact import redact_path
 from ..trace import TraceEvent, TraceSink, emit_trace
 
@@ -126,7 +126,7 @@ class MqttClient:
         except (ValueError, RuntimeError, OSError) as err:
             raise NetworkError("MQTT publish failed") from err
         if info.rc != 0:
-            raise NetworkError(f"MQTT publish rejected (rc={int(info.rc)})")
+            raise MqttPublishError(int(info.rc))
         emit_trace(self._trace_sink, TraceEvent(
             datetime.now(UTC), "mqtt", "tx", "out", topic=topic, data=payload,
             mid=info.mid, qos=qos, retain=retain,

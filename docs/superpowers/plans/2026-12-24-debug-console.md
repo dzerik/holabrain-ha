@@ -240,12 +240,12 @@ Services:
 
 `async_publish_mqtt` selects the currently active client once, publishes once, and waits in HA's executor up to 10 seconds. Track the bounded waiter so unload joins it; reject a second in-flight publish rather than queue it. Result: `mid`, `qos`, `retain`, `delivery` (`network_sent` or `broker_acknowledged`). A timeout/disconnect raises translated delivery-unknown error. Do not replay automatically or optimistically update state.
 
-- [ ] Add RED tests for all service permissions (explicit nonadmin contexts), cross-entry targeting, pure cached reads, session expiry, clear/reset, shutdown/late callbacks, timer cleanup and an entry setup failure. Observe real FakeCloud/FakeMqttBroker paths, not a stub DollinClient.
-- [ ] Add body-pair redaction tests through real model/state/command exchanges. Assert login/token/certificate raw canaries never reach stored/exported JSON. Assert reading `debug_info` and opening capture cause zero cloud calls even in cooperative; explicit inspect/publish remain user actions.
-- [ ] Add publish regressions for replacement between selection/ACK, active versus candidate transport, second concurrent call, unknown delivery, unload and unchanged freshness/state/snapshot triggers. Extend FakeMqttBroker with controlled receipt completion; preserve its existing frame semantics.
-- [ ] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_services.py tests/test_debug_lifecycle.py tests/test_debug_journal.py`; record RED.
-- [ ] Implement setup/lifetime hooks, timer/gate ownership, synchronous info reads and the three admin actions. Register from `async_setup`; all backend errors use translated safe codes. Use `asyncio.shield`/bounded join for executor completion on cancellation; do not leave a worker holding an old coordinator after unload.
-- [ ] Run focused debug, freshness, modes, snapshot, MQTT handoff and core-isolation tests; translations/Ruff/full pytest once. Target 0.25.0; commit `feat: expose administrator debug capture and MQTT actions`.
+- [x] Add RED tests for all service permissions (explicit nonadmin contexts), cross-entry targeting, pure cached reads, session expiry, clear/reset, shutdown/late callbacks, timer cleanup and an entry setup failure. Observe real FakeCloud/FakeMqttBroker paths, not a stub DollinClient.
+- [x] Add body-pair redaction tests through real model/state/command exchanges. Assert login/token/certificate raw canaries never reach stored/exported JSON. Assert reading `debug_info` and opening capture cause zero cloud calls even in cooperative; explicit inspect/publish remain user actions.
+- [x] Add publish regressions for replacement between selection/ACK, active versus candidate transport, second concurrent call, unknown delivery, unload and unchanged freshness/state/snapshot triggers. Extend FakeMqttBroker with controlled receipt completion; preserve its existing frame semantics.
+- [x] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_services.py tests/test_debug_lifecycle.py tests/test_debug_journal.py`; record RED.
+- [x] Implement setup/lifetime hooks, timer/gate ownership, synchronous info reads and the three admin actions. Register from `async_setup`; all backend errors use translated safe codes. Use `asyncio.shield`/bounded join for executor completion on cancellation; do not leave a worker holding an old coordinator after unload.
+- [x] Run focused debug, freshness, modes, snapshot, MQTT handoff and core-isolation tests; translations/Ruff/full pytest once. Target 0.25.0; commit `feat: expose administrator debug capture and MQTT actions`.
 
 ### Task 5: Debug tab, model inspector and paired exchange view
 

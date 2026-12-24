@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Administrator actions for bounded debug capture, cached connection/topic inspection,
+  sanitized JSON export and manual MQTT publication through the active connection.
+  Report transport confirmation separately from appliance execution and reject concurrent sends.
+
 - Add opt-in paired HTTP/MQTT transport observation and validated MQTT publication
   receipts, without a second broker connection or authentication-body capture.
 
