@@ -102,8 +102,12 @@ class DollinClient:
             region=self.region, thing_code=thing_code, channel="dev"
         )
 
+    def diagnostic_topics(self, thing_code: str) -> list[str]:
+        """Observe the related Midea telemetry channel without assuming its state dialect."""
+        return [f"{self.region}/midea/dev/{thing_code}"]
+
     def push_topics(self, thing_code: str) -> list[str]:
-        """All MQTT topics for a device (dev / will / hbt)."""
+        """Required application topics for a device (dev / will / hbt)."""
         return [
             MQTT_TOPIC_TEMPLATE.format(
                 region=self.region, thing_code=thing_code, channel=channel

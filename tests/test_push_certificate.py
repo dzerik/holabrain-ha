@@ -142,17 +142,19 @@ async def test_swap_waits_for_current_inventory_and_ignores_late_old_callbacks(
     assert old.connected and not task.done()
     candidate.connack()
     original_topics = dict(candidate.topics)
-    assert len(original_topics) == 3
-    for mid in list(original_topics)[:-1]:
+    assert len(original_topics) == 4
+    required = set(coordinator.client.push_topics(DISHWASHER_CODE))
+    required_mids = [mid for mid, topic in original_topics.items() if topic in required]
+    for mid in required_mids[:-1]:
         candidate.ack(mid)
     await asyncio.sleep(0)
     assert not old.closed
     assert all(p.read_bytes() == contents for p, contents in original.items())
     cloud.add_lamp()
     await coordinator.async_scan_devices()
-    candidate.ack(max(original_topics))
+    candidate.ack(required_mids[-1])
     async with asyncio.timeout(2):
-        while len(candidate.topics) < 6:
+        while len(candidate.topics) < 8:
             await asyncio.sleep(0)
     assert not old.closed
     assert set(coordinator.client.push_topics(LAMP_CODE)) <= set(candidate.topics.values())
@@ -173,7 +175,7 @@ async def test_swap_waits_for_current_inventory_and_ignores_late_old_callbacks(
     cloud.add_boiler()
     await coordinator.async_scan_devices()
     assert set(coordinator.client.push_topics(BOILER_CODE)) <= set(candidate.topics.values())
-    assert len(candidate.topics) == len(set(candidate.topics.values())) == 9
+    assert len(candidate.topics) == len(set(candidate.topics.values())) == 12
 
 
 @pytest.mark.parametrize("fail", ["create", "connack", "suback", "timeout", "invalid", "tls"])
@@ -200,7 +202,10 @@ async def test_failed_renewal_retains_active_connection_credentials_and_retries(
             broker.connack("Not authorized")
         elif fail == "suback":
             broker.connack()
-            broker.ack(1, success=False)
+            required_mid = next(
+                mid for mid, topic in broker.topics.items() if "/midea/" not in topic
+            )
+            broker.ack(required_mid, success=False)
     await asyncio.wait_for(task, 2)
     assert brokers[0].connected and all(w.closed for w in brokers[1:])
     assert {p: p.read_bytes() for p in (tmp_path / ".storage").glob("*.key")} == original
@@ -208,6 +213,25 @@ async def test_failed_renewal_retains_active_connection_credentials_and_retries(
     assert result["last_result"] == "failed"
     assert result["expires_at"] == initial["expires_at"]
     assert datetime.fromisoformat(result["next_attempt_at"]) > datetime.now(UTC)
+
+
+async def test_optional_midea_subscription_rejection_does_not_block_renewal(
+    wires, config_entry,
+):
+    brokers, started = wires
+    owner = config_entry.runtime_data.coordinator
+    task = owner.push_certificate.request_renewal()
+    await asyncio.wait_for(started.wait(), 2)
+    candidate = brokers[1]
+    candidate.connack()
+    diagnostic = f"eu/midea/dev/{DISHWASHER_CODE}"
+    assert diagnostic in candidate.topics.values()
+    for mid, topic in candidate.topics.items():
+        candidate.ack(mid, success=topic != diagnostic)
+    await asyncio.wait_for(task, 2)
+    assert brokers[0].closed
+    assert owner.push_connected
+    assert owner.push_certificate.diagnostics()["last_result"] == "renewed"
 
 
 async def test_cooperative_deferral_avoids_auto_requests_and_allows_reload(
@@ -698,7 +722,9 @@ async def test_inventory_removal_during_preparation_retires_both_topic_sets(
     candidate = brokers[1]
     candidate.connack()
     original = dict(candidate.topics)
-    retired = set(owner.client.push_topics(LAMP_CODE))
+    retired = set(owner.client.push_topics(LAMP_CODE)) | set(
+        owner.client.diagnostic_topics(LAMP_CODE)
+    )
     cloud.devices = [d for d in cloud.devices if d["thingCode"] != LAMP_CODE]
     await owner.async_scan_devices()
     await asyncio.sleep(0)

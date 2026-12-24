@@ -169,9 +169,16 @@ class PushCertificate:
             "deferred_reason": "cooperative" if deferred else None,
         }
 
-    def _topics(self) -> set[str]:
+    def _required_topics(self) -> set[str]:
         return {
             topic for code in self._owner.devices for topic in self._owner.client.push_topics(code)
+        }
+
+    def _topics(self) -> set[str]:
+        return self._required_topics() | {
+            topic
+            for code in self._owner.devices
+            for topic in self._owner.client.diagnostic_topics(code)
         }
 
     def inventory_changed(self) -> None:
@@ -339,7 +346,7 @@ class PushCertificate:
                 while True:
                     self._changed.clear()
                     self._check_allowed(False)
-                    if candidate.activate_if_subscribed(self._topics(), activate):
+                    if candidate.activate_if_subscribed(self._required_topics(), activate):
                         return
                     await self._changed.wait()
         finally:

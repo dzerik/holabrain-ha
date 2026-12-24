@@ -77,6 +77,12 @@ marks it offline, independently of their bodies. These events update online prov
 not `last_status_push_at`. Commands still use HTTP and their optimistic local updates do
 not count as observed MQTT status.
 
+The additional `<region>/midea/dev/<appliance>` subscription is diagnostic: related Dollin
+integrations use this channel, but its payload dialect is not established for every model.
+Incoming traffic is captured while recording; it does not change appliance values or
+suppress HTTP polling. Its SUBACK is optional during certificate renewal. The panel lists
+it as `midea/dev` with source `diagnostic`.
+
 ### Check the MQTT certificate
 
 In the account report, `coordinator.push_certificate.expires_at` is the active client

@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.7] - 2026-12-24
+
 ### Fixed
 
+- Observe each appliance's related Midea MQTT topic for diagnostics alongside the three
+  application topics. An optional subscription rejection does not block certificate renewal;
+  unverified telemetry is captured without changing appliance values or suppressing polling.
 - Decode MQTT `query`, `change` and `deviceStatus` objects and nested JSON strings.
   Ignore malformed envelopes and exclude message identifiers from appliance status.
 - Apply `/hbt` and `/will` availability from their channel names, including bodyless messages.
@@ -685,7 +690,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...HEAD
+[0.26.7]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...v0.26.7
 [0.26.4]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...v0.26.4
 [0.26.2]: https://github.com/dzerik/holabrain-ha/compare/v0.19.0...v0.26.2
 [0.3.0]: https://github.com/dzerik/holabrain-ha/compare/v0.2.0...v0.3.0

@@ -484,29 +484,36 @@ async def test_broker_refusing_the_connection_falls_back_to_polling(
     assert hass.states.get(stage).state == "finished"
 
 
+async def test_midea_telemetry_is_observed_without_applying_unverified_values(
+    hass, setup_integration, config_entry, mqtt_spy,
+):
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    topic = f"eu/midea/dev/{DISHWASHER_CODE}"
+    assert topic in mqtt_spy.last.subscriptions
+    before = owner.data[DISHWASHER_CODE]
+    mqtt_spy.last.deliver(topic, {
+        "messageType": "status", "data": {"commandHex": "aa00", "power": "0"},
+    })
+    await hass.async_block_till_done()
+    assert owner.data[DISHWASHER_CODE] is before
+    assert not owner._push_is_healthy()
+
+
 async def test_every_device_gets_its_own_push_subscription(
     hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy
 ) -> None:
-    """Subscriptions are per device; missing one leaves that appliance on polling only.
-
-    All three channels are subscribed, not just device frames: the heartbeat is what proves
-    the push connection is still alive while an appliance sits idle, and that in turn is what
-    lets the coordinator skip polling — which is what keeps it from competing for the
-    account session.
-    """
+    """Subscribe only to the three application channels and passive Midea telemetry per device."""
     second = "999900001111222"
     cloud.add_dishwasher(second, "Second Dishwasher")
-
     assert await setup_integration()
-
-    subscriptions = set(mqtt_spy.last.subscriptions)
+    expected = set()
     for code in (DISHWASHER_CODE, second):
-        assert {
-            f"eu/eu_{code}/dev",
-            f"eu/eu_{code}/will",
-            f"eu/eu_{code}/hbt",
-        } <= subscriptions
-    assert len(subscriptions) == 6  # nothing else is subscribed
+        expected.update({
+            f"eu/eu_{code}/dev", f"eu/eu_{code}/will", f"eu/eu_{code}/hbt",
+            f"eu/midea/dev/{code}",
+        })
+    assert set(mqtt_spy.last.subscriptions) == expected  # nothing else is subscribed
 
 
 # --- optimistic updates ------------------------------------------------------------------
