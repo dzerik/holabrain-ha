@@ -500,6 +500,21 @@ async def test_midea_telemetry_is_observed_without_applying_unverified_values(
     assert not owner._push_is_healthy()
 
 
+async def test_device_namespace_observation_covers_unknown_subchannels_without_state_changes(
+    hass, setup_integration, config_entry, mqtt_spy,
+):
+    assert await setup_integration()
+    owner = config_entry.runtime_data.coordinator
+    namespace = f"eu/eu_{DISHWASHER_CODE}/#"
+    assert namespace in mqtt_spy.last.subscriptions
+    assert "#" not in mqtt_spy.last.subscriptions
+    before = owner.data[DISHWASHER_CODE]
+    mqtt_spy.last.deliver(f"eu/eu_{DISHWASHER_CODE}/unexpected/report", {"power": "0"})
+    await hass.async_block_till_done()
+    assert owner.data[DISHWASHER_CODE] is before
+    assert not owner._push_is_healthy()
+
+
 async def test_every_device_gets_its_own_push_subscription(
     hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy
 ) -> None:
@@ -512,6 +527,7 @@ async def test_every_device_gets_its_own_push_subscription(
         expected.update({
             f"eu/eu_{code}/dev", f"eu/eu_{code}/will", f"eu/eu_{code}/hbt",
             f"eu/midea/dev/{code}",
+            f"eu/eu_{code}/#",
         })
     assert set(mqtt_spy.last.subscriptions) == expected  # nothing else is subscribed
 

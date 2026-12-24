@@ -103,8 +103,11 @@ class DollinClient:
         )
 
     def diagnostic_topics(self, thing_code: str) -> list[str]:
-        """Observe the related Midea telemetry channel without assuming its state dialect."""
-        return [f"{self.region}/midea/dev/{thing_code}"]
+        """Observe only this appliance's namespace and related Midea telemetry."""
+        return [
+            f"{self.region}/midea/dev/{thing_code}",
+            f"{self.region}/{self.region}_{thing_code}/#",
+        ]
 
     def push_topics(self, thing_code: str) -> list[str]:
         """Required application topics for a device (dev / will / hbt)."""

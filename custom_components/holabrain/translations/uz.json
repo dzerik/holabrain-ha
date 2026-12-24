@@ -179,6 +179,16 @@
           "description": "Retain."
         }
       }
+    },
+    "mqtt_subscription_probe": {
+      "name": "Soxta MQTT mavzusiga obunani tekshirish",
+      "description": "Joriy ulanish orqali mavjud bo‘lmagan qurilmaning tasodifiy mavzusiga vaqtincha obuna bo‘lib, obunani olib tashlash. Xabarlar yuborilmaydi.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        }
+      }
     }
   },
   "config": {

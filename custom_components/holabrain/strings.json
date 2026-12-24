@@ -179,6 +179,16 @@
           "description": "Retain."
         }
       }
+    },
+    "mqtt_subscription_probe": {
+      "name": "Probe a synthetic MQTT subscription",
+      "description": "Subscribe briefly to a random nonexistent device topic on the active connection, then remove it. Publishes no messages.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "HolaBrain account."
+        }
+      }
     }
   },
   "config": {

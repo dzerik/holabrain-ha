@@ -23,6 +23,9 @@ _DEVICE_PATHS = tuple(
     )
 )
 MAX_TRACE_BYTES = 65536
+STATISTICS_TRACE_PATHS = frozenset(
+    f"/v1/statistics/data/report/{period}" for period in ("day", "month", "year")
+)
 
 
 def trace_resource(path: str) -> str | None:
@@ -33,7 +36,10 @@ def trace_resource(path: str) -> str | None:
 
 
 def body_trace_allowed(path: str) -> bool:
-    return path == EP_FUNCTION_DICT or trace_resource(path) is not None
+    return (
+        path == EP_FUNCTION_DICT or path in STATISTICS_TRACE_PATHS
+        or trace_resource(path) is not None
+    )
 
 
 @dataclass(frozen=True)

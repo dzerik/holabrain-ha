@@ -178,6 +178,9 @@
     },
     "mqtt_publish": {
       "service": "mdi:send"
+    },
+    "mqtt_subscription_probe": {
+      "service": "mdi:connection"
     }
   }
 }

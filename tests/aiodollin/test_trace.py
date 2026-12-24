@@ -17,6 +17,9 @@ from custom_components.holabrain.aiodollin.transport.http import HttpTransport
 DICT = "/v1/product/function/dict/get"
 DEVICE = "/midea/open/business/v1/appliance/query/device-test"
 ALLOWED = [
+    "/v1/statistics/data/report/day",
+    "/v1/statistics/data/report/month",
+    "/v1/statistics/data/report/year",
     DICT,
     DEVICE,
     "/midea/open/business/v1/device/command/device-test",
@@ -24,6 +27,7 @@ ALLOWED = [
     "/v1/appliance/deviceCommands/query/device-test",
 ]
 FORBIDDEN = [
+    "/v1/statistics/data/report/export",
     "/v1/user/login/new", "/v1/user/token/refresh", "/v1/mqtt/certificate/get",
     "/v1/unknown/device-test", DICT + "/extra", DICT + "?secret=x",
     "/midea/open/business/v1/appliance/query/", DEVICE + "/extra",

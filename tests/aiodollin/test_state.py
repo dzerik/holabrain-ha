@@ -46,6 +46,16 @@ def test_apply_vendor_state_envelopes(wrapper, encoded):
 
 
 @pytest.mark.parametrize("wrapper", ["query", "change", "deviceStatus"])
+def test_push_keeps_readings_without_message_identifiers(wrapper):
+    state = DeviceState.from_query("t1", {"power": "0"})
+    updated = state.apply_push({
+        "clientId": "sample-client",
+        wrapper: '{"power":"3","timeStamp":"1000","messageNo":"sample-message"}',
+    })
+    assert dict(updated.attributes) == {"power": "3"}
+
+
+@pytest.mark.parametrize("wrapper", ["query", "change", "deviceStatus"])
 @pytest.mark.parametrize("value", ['{"broken":', "[]", "false", None])
 def test_invalid_vendor_envelope_does_not_become_a_status_field(wrapper, value):
     state = DeviceState.from_query("t1", {"power": "3", "realTemp": "23"})

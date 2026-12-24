@@ -179,6 +179,16 @@
           "description": "Retain."
         }
       }
+    },
+    "mqtt_subscription_probe": {
+      "name": "Праверыць падпіску на выдуманы MQTT-топік",
+      "description": "Часова падпісацца на выпадковы топік неіснуючага прыбора праз бягучае злучэнне і выдаліць падпіску. Паведамленні не адпраўляюцца.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Акаўнт HolaBrain",
+          "description": "Акаўнт HolaBrain."
+        }
+      }
     }
   },
   "config": {

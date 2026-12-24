@@ -77,6 +77,7 @@ _CAPTURE_SCHEMA = vol.Schema(
         vol.Optional("duration_minutes", default=15): vol.All(int, vol.Range(min=1, max=60)),
     }
 )
+_PROBE_SCHEMA = vol.Schema({vol.Required("config_entry_id"): str})
 _PUBLISH_SCHEMA = vol.Schema(
     {
         vol.Required("config_entry_id"): str,
@@ -156,6 +157,10 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
             manager.clear(entry.entry_id)
         return manager.capture_info(entry.entry_id)
 
+    async def mqtt_subscription_probe(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded_entry(hass, call.data["config_entry_id"])
+        return await entry.runtime_data.coordinator.async_probe_mqtt_subscription()
+
     async def mqtt_publish(call: ServiceCall) -> ServiceResponse:
         entry = _loaded_entry(hass, call.data["config_entry_id"])
         try:
@@ -184,6 +189,7 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
         ("debug_info", debug_info, _INFO_SCHEMA, SupportsResponse.ONLY),
         ("debug_capture", debug_capture, _CAPTURE_SCHEMA, SupportsResponse.OPTIONAL),
         ("mqtt_publish", mqtt_publish, _PUBLISH_SCHEMA, SupportsResponse.OPTIONAL),
+        ("mqtt_subscription_probe", mqtt_subscription_probe, _PROBE_SCHEMA, SupportsResponse.ONLY),
     ):
         async_register_admin_service(
             hass,

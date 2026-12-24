@@ -57,6 +57,7 @@ async def published(broker, count=1):
         ("debug_info", {}),
         ("debug_capture", {"action": "start"}),
         ("mqtt_publish", {"topic": "custom/topic", "payload": "{}"}),
+        ("mqtt_subscription_probe", {}),
     ],
 )
 async def test_every_debug_service_rejects_nonadmin_without_io(
@@ -154,6 +155,42 @@ async def test_real_http_pairs_redact_bodies_and_exclude_authentication(
     for pair in pairs.values():
         if "login" in pair[0]["path"] or "token" in pair[0]["path"] or "cert" in pair[0]["path"]:
             assert all("body" not in event for event in pair)
+
+
+@pytest.mark.parametrize("period", ["day", "month", "year"])
+async def test_statistics_bodies_are_visible_redacted_and_scoped_to_the_appliance(
+    hass, setup_integration, config_entry, cloud, period,
+):
+    assert await setup_integration()
+    cloud.set_consumption(DISHWASHER_CODE, period, energy=12.5, water=240.0)
+    cloud.consumption[(DISHWASHER_CODE, period)]["accessToken"] = "statistics-secret-canary"
+    await call(hass, "debug_capture", config_entry, action="start")
+    await config_entry.runtime_data.client.statistics.async_report(DISHWASHER_CODE, period)
+    await asyncio.sleep(0)
+    result = await call(hass, "debug_info", config_entry, export=True)
+    pair = [event for event in result["journal"]["events"]
+            if event["path"] == f"/v1/statistics/data/report/{period}"]
+    assert [event["kind"] for event in pair] == ["request", "response"]
+    assert pair[0]["exchange_id"] == pair[1]["exchange_id"]
+    assert pair[0]["device_ref"] == pair[1]["device_ref"]
+    assert pair[0]["body"]["thingCode"] != DISHWASHER_CODE
+    assert pair[1]["body"]["data"]["totalEnergy"] == 12.5
+    assert pair[1]["body"]["data"]["totalWater"] == 240.0
+    assert "statistics-secret-canary" not in json.dumps(pair)
+    assert DISHWASHER_CODE not in json.dumps(pair)
+
+
+@pytest.mark.parametrize("template", ["eu/midea/dev/{}", "eu/eu_{}/telemetry/nested"])
+async def test_diagnostic_topic_frames_keep_the_appliance_filter(
+    hass, setup_integration, config_entry, push, template,
+):
+    assert await setup_integration()
+    await call(hass, "debug_capture", config_entry, action="start")
+    await push(template.format(DISHWASHER_CODE), {"unverified": {"power": "0"}})
+    info = await call(hass, "debug_info", config_entry)
+    frame = next(event for event in info["journal"]["events"] if event["kind"] == "rx")
+    assert frame["device_ref"] == info["devices"][0]["device_ref"]
+    assert DISHWASHER_CODE not in json.dumps(frame)
 
 
 async def test_trace_and_topic_index_are_isolated_between_entries(

@@ -64,6 +64,8 @@ async def test_a_heartbeat_alone_keeps_http_status_polling(
 @pytest.mark.parametrize("payload", [
     {"onlineChange": {"online": 1}},
     {"msgId": 123, "thingCode": DISHWASHER_CODE},
+    {"timeStamp": "1000", "messageNo": "sample-message", "clientId": "sample-client"},
+    {"header": {"messageNo": "sample-message"}, "onlineChange": {"online": 1}},
     {"query": '{"broken":'},
 ])
 async def test_frames_without_status_values_keep_http_polling(

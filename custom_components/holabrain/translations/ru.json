@@ -179,6 +179,16 @@
           "description": "Retain."
         }
       }
+    },
+    "mqtt_subscription_probe": {
+      "name": "Проверить подписку на вымышленный MQTT-топик",
+      "description": "Кратковременно подписаться на случайный топик несуществующего прибора через текущее соединение и удалить подписку. Сообщения не отправляются.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Аккаунт HolaBrain",
+          "description": "Аккаунт HolaBrain."
+        }
+      }
     }
   },
   "config": {

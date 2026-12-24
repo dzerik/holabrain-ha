@@ -179,6 +179,16 @@
           "description": "Retain."
         }
       }
+    },
+    "mqtt_subscription_probe": {
+      "name": "Жалған MQTT тақырыбына жазылуды тексеру",
+      "description": "Ағымдағы қосылым арқылы жоқ құрылғының кездейсоқ тақырыбына уақытша жазылып, жазылымды жою. Хабарлар жіберілмейді.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain есептік жазбасы",
+          "description": "HolaBrain есептік жазбасы."
+        }
+      }
     }
   },
   "config": {
