@@ -82,6 +82,10 @@ integrations use this channel, but its payload dialect is not established for ev
 Incoming traffic is captured while recording; it does not change appliance values or
 suppress HTTP polling. Its SUBACK is optional during certificate renewal. The panel lists
 it as `midea/dev` with source `diagnostic`.
+The diagnostic `<region>/<region>_<appliance>/#` subscription also observes unknown
+subchannels of that appliance, matching the earlier capture experiment. Both diagnostic
+subscriptions are optional during renewal. Overlapping filters may deliver duplicate
+frames; receipt counts are not counts of unique device events.
 
 ### Check the MQTT certificate
 
@@ -200,6 +204,18 @@ across accounts. Each event is at most 8 KiB. Device command/query and model dic
 JSON bodies are paired by `exchange_id`; authentication and certificate bodies and all
 headers are excluded. Secrets in nested JSON strings are also removed. Non-JSON or cut
 wire bodies show format/size without a raw preview. The response includes eviction counts.
+
+Day, month and year consumption-statistics requests and responses are also visible,
+including `totalEnergy`, `totalWater` and any returned detail arrays. They use the same
+redaction and size limits and follow the selected appliance filter.
+
+To check whether SUBACK distinguishes real devices from nonexistent topics, call
+`holabrain.mqtt_subscription_probe` with `config_entry_id`. This administrator action
+generates a nonnumeric `holabrain-probe-...` ID under the Midea topic, subscribes through
+the active connection for up to three seconds, and removes it afterward. The response
+reports `accepted`, `rejected`, `timeout` or a connection change; concurrent probes return
+`busy`. It sends no publications. Acceptance proves subscription permission, not the
+existence of a device or publisher.
 
 `holabrain.mqtt_publish` requires an account, `topic` and `payload`. Choose a known topic
 from `debug_info` or enter a valid custom topic; broker ACLs still apply. JSON mode

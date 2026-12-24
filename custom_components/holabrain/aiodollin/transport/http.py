@@ -38,7 +38,14 @@ from ..exceptions import (
     TokenExpiredError,
 )
 from ..redact import pseudonym, redact_path
-from ..trace import TraceEvent, TraceSink, body_trace_allowed, emit_trace, trace_resource
+from ..trace import (
+    STATISTICS_TRACE_PATHS,
+    TraceEvent,
+    TraceSink,
+    body_trace_allowed,
+    emit_trace,
+    trace_resource,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -175,6 +182,12 @@ class HttpTransport:
         if resource is not None:
             safe = path.rsplit("/", 1)[0] + "/" + pseudonym(resource)
         allowed = body_trace_allowed(path)
+        if path in STATISTICS_TRACE_PATHS:
+            request_data = json.loads(body)
+            if isinstance(request_data, dict):
+                thing_code = request_data.get("thingCode")
+                if type(thing_code) in (str, int) and str(thing_code):
+                    resource = str(thing_code)
         model = None
         if path == "/v1/product/function/dict/get":
             request_data = json.loads(body)

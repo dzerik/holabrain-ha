@@ -110,6 +110,17 @@ class MqttClient:
         """Whether the broker has accepted the current connection."""
         return self._connected
 
+    def subscription_status(self, topic: str) -> str:
+        """Read a subscription acknowledgement without adding a connection or request."""
+        with self._lock:
+            if not self._connected:
+                return "disconnected"
+            if topic in self._acknowledged:
+                return "accepted"
+            if topic in self._rejected:
+                return "rejected"
+            return "pending" if topic in self._subscriptions else "unsubscribed"
+
     def diagnostics(self) -> dict[str, Any]:
         """Return cached transport health without exposing topics or connection secrets."""
         with self._lock:

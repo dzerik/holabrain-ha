@@ -149,6 +149,14 @@ debug_capture:
           max: 60
           mode: box
 
+mqtt_subscription_probe:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+
 mqtt_publish:
   fields:
     config_entry_id:

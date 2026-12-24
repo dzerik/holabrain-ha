@@ -183,7 +183,18 @@ class DebugManager:
             if entry is not None and entry.state is ConfigEntryState.LOADED:
                 coordinator = entry.runtime_data.coordinator
                 for code in coordinator.devices:
-                    if event.topic in coordinator.client.push_topics(code):
+                    topics = (
+                        coordinator.client.push_topics(code)
+                        + coordinator.client.diagnostic_topics(code)
+                    )
+                    if any(
+                        event.topic == topic or (
+                            topic.endswith("/#") and (
+                                event.topic == topic[:-2] or event.topic.startswith(topic[:-1])
+                            )
+                        )
+                        for topic in topics
+                    ):
                         safe["device_ref"] = pseudonym(code)
                         break
         self.journal.append(binding.entry_id, safe)
@@ -267,7 +278,7 @@ class DebugManager:
                 known[topic] = {
                     "topic": topic,
                     "device_ref": reference,
-                    "channel": "midea/dev",
+                    "channel": "device/#" if topic.endswith("/#") else "midea/dev",
                     "source": "diagnostic",
                 }
         for topic in self.journal.topics(entry_id):

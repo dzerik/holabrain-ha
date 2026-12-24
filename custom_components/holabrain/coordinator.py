@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from ssl import SSLContext
 from typing import TYPE_CHECKING, Any, Literal, cast
+from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -92,6 +93,7 @@ if TYPE_CHECKING:
     from .debug import DebugBinding
 
 MQTT_PUBLISH_TIMEOUT = 10.0
+MQTT_PROBE_TIMEOUT = 3.0
 
 _PUSH_METADATA = frozenset(
     {"_raw", "_value", "hbt", "metadata", "msgId", "retain", "thingCode", "timestamp", "ts", "will"}
@@ -248,6 +250,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self._client = client
         self._debug_binding = debug_binding
         self._publish_waiter: asyncio.Future[bool] | None = None
+        self._mqtt_probe_active = False
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
@@ -298,6 +301,37 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             dt_util.utcnow(), "mqtt", "link", "internal",
             data=json.dumps({"state": state}).encode(),
         ))
+
+    async def async_probe_mqtt_subscription(self) -> dict[str, Any]:
+        """Test SUBACK on one synthetic topic, then remove the temporary subscription."""
+        if self._mqtt_probe_active:
+            return {"topic": None, "result": "busy"}
+        mqtt, generation = self._mqtt, self._mqtt_generation
+        if self._closed or mqtt is None or not mqtt.connected or not self.push_connected:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="debug_mqtt_disconnected"
+            )
+        topic = f"{self.client.region}/midea/dev/holabrain-probe-{uuid4().hex}"
+        self._mqtt_probe_active = True
+        try:
+            mqtt.subscribe([topic])
+            try:
+                async with asyncio.timeout(MQTT_PROBE_TIMEOUT):
+                    while True:
+                        if (
+                            self._closed or mqtt is not self._mqtt
+                            or generation is not self._mqtt_generation
+                        ):
+                            return {"topic": topic, "result": "connection_changed"}
+                        result = mqtt.subscription_status(topic)
+                        if result != "pending":
+                            return {"topic": topic, "result": result}
+                        await asyncio.sleep(0.05)
+            except TimeoutError:
+                return {"topic": topic, "result": "timeout"}
+        finally:
+            self._mqtt_probe_active = False
+            mqtt.set_subscriptions(self.push_certificate._topics())
 
     async def async_publish_mqtt(
         self, topic: str, payload: bytes, *, qos: int = 0, retain: bool = False

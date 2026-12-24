@@ -142,7 +142,7 @@ async def test_swap_waits_for_current_inventory_and_ignores_late_old_callbacks(
     assert old.connected and not task.done()
     candidate.connack()
     original_topics = dict(candidate.topics)
-    assert len(original_topics) == 4
+    assert len(original_topics) == 5
     required = set(coordinator.client.push_topics(DISHWASHER_CODE))
     required_mids = [mid for mid, topic in original_topics.items() if topic in required]
     for mid in required_mids[:-1]:
@@ -154,7 +154,7 @@ async def test_swap_waits_for_current_inventory_and_ignores_late_old_callbacks(
     await coordinator.async_scan_devices()
     candidate.ack(required_mids[-1])
     async with asyncio.timeout(2):
-        while len(candidate.topics) < 8:
+        while len(candidate.topics) < 10:
             await asyncio.sleep(0)
     assert not old.closed
     assert set(coordinator.client.push_topics(LAMP_CODE)) <= set(candidate.topics.values())
@@ -175,7 +175,7 @@ async def test_swap_waits_for_current_inventory_and_ignores_late_old_callbacks(
     cloud.add_boiler()
     await coordinator.async_scan_devices()
     assert set(coordinator.client.push_topics(BOILER_CODE)) <= set(candidate.topics.values())
-    assert len(candidate.topics) == len(set(candidate.topics.values())) == 12
+    assert len(candidate.topics) == len(set(candidate.topics.values())) == 15
 
 
 @pytest.mark.parametrize("fail", ["create", "connack", "suback", "timeout", "invalid", "tls"])
@@ -203,7 +203,8 @@ async def test_failed_renewal_retains_active_connection_credentials_and_retries(
         elif fail == "suback":
             broker.connack()
             required_mid = next(
-                mid for mid, topic in broker.topics.items() if "/midea/" not in topic
+                mid for mid, topic in broker.topics.items()
+                if topic.endswith(("/dev", "/hbt", "/will"))
             )
             broker.ack(required_mid, success=False)
     await asyncio.wait_for(task, 2)
@@ -215,8 +216,9 @@ async def test_failed_renewal_retains_active_connection_credentials_and_retries(
     assert datetime.fromisoformat(result["next_attempt_at"]) > datetime.now(UTC)
 
 
+@pytest.mark.parametrize("kind", ["midea", "namespace"])
 async def test_optional_midea_subscription_rejection_does_not_block_renewal(
-    wires, config_entry,
+    wires, config_entry, kind,
 ):
     brokers, started = wires
     owner = config_entry.runtime_data.coordinator
@@ -224,7 +226,10 @@ async def test_optional_midea_subscription_rejection_does_not_block_renewal(
     await asyncio.wait_for(started.wait(), 2)
     candidate = brokers[1]
     candidate.connack()
-    diagnostic = f"eu/midea/dev/{DISHWASHER_CODE}"
+    diagnostic = (
+        f"eu/midea/dev/{DISHWASHER_CODE}" if kind == "midea"
+        else f"eu/eu_{DISHWASHER_CODE}/#"
+    )
     assert diagnostic in candidate.topics.values()
     for mid, topic in candidate.topics.items():
         candidate.ack(mid, success=topic != diagnostic)
@@ -232,6 +237,74 @@ async def test_optional_midea_subscription_rejection_does_not_block_renewal(
     assert brokers[0].closed
     assert owner.push_connected
     assert owner.push_certificate.diagnostics()["last_result"] == "renewed"
+
+
+@pytest.mark.parametrize(("success", "expected"), [(True, "accepted"), (False, "rejected")])
+async def test_synthetic_subscription_probe_uses_active_connection_and_cleans_up(
+    wires, hass, config_entry, cloud, success, expected,
+):
+    brokers, _started = wires
+    broker = brokers[0]
+    owner = config_entry.runtime_data.coordinator
+    before = len(cloud.requests)
+    task = hass.async_create_task(hass.services.async_call(
+        "holabrain", "mqtt_subscription_probe", {"config_entry_id": config_entry.entry_id},
+        blocking=True, return_response=True,
+    ))
+    await asyncio.sleep(0)
+    probes = {mid: topic for mid, topic in broker.topics.items()
+              if topic.startswith("eu/midea/dev/holabrain-probe-")}
+    assert len(probes) == 1
+    mid, topic = next(iter(probes.items()))
+    broker.ack(mid, success=success)
+    result = await task
+    assert result == {"topic": topic, "result": expected}
+    assert topic in broker.unsubscribed
+    assert len(brokers) == 1
+    assert owner._mqtt.diagnostics()["subscriptions"]["requested"] == 5
+    assert len(cloud.requests) == before
+
+
+async def test_synthetic_subscription_probe_timeout_is_bounded_and_removes_subscription(
+    wires, hass, config_entry, monkeypatch,
+):
+    brokers, _started = wires
+    monkeypatch.setattr("custom_components.holabrain.coordinator.MQTT_PROBE_TIMEOUT", 0.02)
+    result = await hass.services.async_call(
+        "holabrain", "mqtt_subscription_probe", {"config_entry_id": config_entry.entry_id},
+        blocking=True, return_response=True,
+    )
+    assert result["result"] == "timeout"
+    assert result["topic"] in brokers[0].unsubscribed
+    owner = config_entry.runtime_data.coordinator
+    assert owner._mqtt.diagnostics()["subscriptions"]["requested"] == 5
+
+
+async def test_cancelled_subscription_probe_releases_the_busy_slot_and_removes_its_topic(
+    wires, hass, config_entry, monkeypatch,
+):
+    brokers, _started = wires
+    task = hass.async_create_task(hass.services.async_call(
+        "holabrain", "mqtt_subscription_probe", {"config_entry_id": config_entry.entry_id},
+        blocking=True, return_response=True,
+    ))
+    await asyncio.sleep(0)
+    busy = await hass.services.async_call(
+        "holabrain", "mqtt_subscription_probe", {"config_entry_id": config_entry.entry_id},
+        blocking=True, return_response=True,
+    )
+    assert busy == {"topic": None, "result": "busy"}
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(brokers[0].unsubscribed) == 1
+    monkeypatch.setattr("custom_components.holabrain.coordinator.MQTT_PROBE_TIMEOUT", 0.02)
+    next_result = await hass.services.async_call(
+        "holabrain", "mqtt_subscription_probe", {"config_entry_id": config_entry.entry_id},
+        blocking=True, return_response=True,
+    )
+    assert next_result["result"] == "timeout"
+    assert len(brokers[0].unsubscribed) == 2
 
 
 async def test_cooperative_deferral_avoids_auto_requests_and_allows_reload(
