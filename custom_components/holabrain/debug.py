@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -23,6 +24,7 @@ from .diagnostics import device_report
 from .redaction import sanitize_trace
 
 _DATA_KEY = f"{DOMAIN}_debug_manager"
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -141,6 +143,20 @@ class DebugManager:
 
     @callback
     def accept(
+        self,
+        binding: DebugBinding,
+        token: object,
+        event: TraceEvent,
+        valid: Callable[[], bool] | None = None,
+    ) -> None:
+        try:
+            self._accept(binding, token, event, valid)
+        except Exception as error:
+            # asyncio logs callback arguments on failure; those still contain raw bytes.
+            _LOGGER.debug("Could not record debug event (%s)", type(error).__name__)
+
+    @callback
+    def _accept(
         self,
         binding: DebugBinding,
         token: object,

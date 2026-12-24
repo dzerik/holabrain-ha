@@ -493,3 +493,28 @@ async def test_rejected_publish_reports_safe_numeric_transport_code(
         await call(hass, "mqtt_publish", config_entry, topic="custom/topic", payload="{}")
     assert error.value.translation_key == "debug_publish_rejected"
     assert error.value.translation_placeholders == {"code": "15"}
+
+
+async def test_deferred_observer_failure_never_logs_raw_event_or_breaks_state(
+    hass,
+    setup_integration,
+    config_entry,
+    push,
+    monkeypatch,
+    caplog,
+):
+    assert await setup_integration()
+    await call(hass, "debug_capture", config_entry, action="start")
+    coordinator = config_entry.runtime_data.coordinator
+
+    def broken(event):
+        raise RuntimeError("sanitizer failed")
+
+    monkeypatch.setattr("custom_components.holabrain.debug.sanitize_trace", broken)
+    caplog.clear()
+    await push(
+        coordinator.client.dev_topic(DISHWASHER_CODE), {"power": "1", "token": "observer-canary"}
+    )
+    assert coordinator.data[DISHWASHER_CODE].attributes["power"] == "1"
+    assert "observer-canary" not in caplog.text
+    assert not (await call(hass, "debug_info", config_entry, export=True))["journal"]["events"]

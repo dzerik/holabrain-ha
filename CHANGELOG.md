@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Normalize invalid Unicode in debug JSON and isolate deferred observer failures so
+  malformed messages cannot break capture callbacks or cause raw callback logging.
+
 - Use Home Assistant's built-in cryptography dependency without redeclaring it in the
   integration manifest, keeping validation compatible with current hassfest.
 - Keep newer status fields, availability and confirmed commands when older MQTT frames

@@ -81,6 +81,14 @@ _DEBUG_PRIVATE_KEYS = {_normalized_key(key) for key in TO_REDACT} | {
 }
 
 
+def _unicode_text(value: str) -> str:
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        return "<invalid Unicode text>"
+    return value
+
+
 def redact_debug_value(value: object) -> object:
     """Detach JSON and bound traversal before storing or returning untrusted cloud data."""
     def walk(item: object, depth: int) -> object:
@@ -99,7 +107,7 @@ def redact_debug_value(value: object) -> object:
                     or normalized.endswith(("token", "password", "secret", "privatekey"))
                     or normalized.startswith("certificate")
                 )
-                safe_name = _MASK if "-----BEGIN " in name else name[:256]
+                safe_name = _MASK if "-----BEGIN " in name else _unicode_text(name[:256])
                 result[safe_name] = _MASK if private else walk(child, depth + 1)
             return result
         if isinstance(item, (list, tuple)):
@@ -110,6 +118,7 @@ def redact_debug_value(value: object) -> object:
         if isinstance(item, str):
             if "-----BEGIN " in item:
                 return _MASK
+            item = _unicode_text(item)
             if item.lstrip().startswith(("{", "[")):
                 # The model dictionary nests its JSON document inside a JSON string.
                 # Invalid/cut nested documents cannot safely supply a raw preview.

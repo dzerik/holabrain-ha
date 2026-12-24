@@ -159,3 +159,15 @@ def test_json_encoded_strings_are_redacted_before_storage(nested):
     journal = DebugJournal()
     journal.append("a", {"body": {"data": nested}})
     assert b"encoded-canary" not in encoded(journal.read("a"))
+
+
+def test_json_surrogates_cannot_break_storage_or_safe_response_serialization():
+    journal = DebugJournal()
+    event = TraceEvent(datetime.now(UTC), "mqtt", "rx", "in",
+                       data=b'{"value":"\\ud800","field\\udfff":"ok","token":"unicode-canary"}')
+    journal.append("a", sanitize_trace(event))
+    result = journal.read("a")
+    wire = encoded(result)
+    assert b"unicode-canary" not in wire
+    assert result["events"][0]["body"]["value"] == "<invalid Unicode text>"
+    assert result["events"][0]["body"]["<invalid Unicode text>"] == "ok"
