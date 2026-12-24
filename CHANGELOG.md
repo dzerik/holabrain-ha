@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-24
+
 ### Added
 
 - Administrator Debug tab with capture controls, paired HTTP bodies, model inspection,
@@ -67,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to cooperative mode. Manual refresh remains available.
 - Distinguish boolean and numeric status values in snapshot comparisons. Recognize online
   flags with mixed case or surrounding whitespace and treat unrecognized strings as unknown.
+
+### Known limitations
+
+- A journal read already in flight when Clear is pressed can briefly display an old
+  event until the next poll. The server journal and exports remain cleared.
 
 ## [0.19.0] - 2026-09-09
 
@@ -655,7 +662,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/dzerik/holabrain-ha/compare/v0.19.0...v0.26.2
 [0.3.0]: https://github.com/dzerik/holabrain-ha/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dzerik/holabrain-ha/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dzerik/holabrain-ha/releases/tag/v0.1.0
