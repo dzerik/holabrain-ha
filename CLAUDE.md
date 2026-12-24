@@ -47,9 +47,11 @@ first, with its own unit test, and only then gets wired into a platform.
 One `DataUpdateCoordinator` per config entry owning the client, the device inventory, the
 capability cache and the MQTT push connection. Non-obvious behaviour that must be preserved:
 
-- **Push-first.** Status arrives over an MQTT channel authenticated with its own client
-  certificate (independent of the account session). While push is healthy the 60 s poll is
-  skipped entirely — that is what keeps the integration out of session contention.
+- **Push-first.** MQTT authenticates with its own client certificate, independently of the
+  account session. Skip the exclusive-mode 60 s poll only while every current appliance has
+  delivered non-retained status on the active connection within 20 minutes. Heartbeats,
+  availability-only frames and broker keepalives cannot extend status freshness. Connection
+  replacement and disconnect reset this proof. Cooperative mode still forbids scheduled I/O.
 - **One session per account.** The cloud allows a single live session, shared with the
   vendor's mobile app. `CONF_MODE` chooses who wins: `MODE_COOPERATIVE` (default) never
   spends an account request on our own initiative; `MODE_EXCLUSIVE` polls and reclaims.

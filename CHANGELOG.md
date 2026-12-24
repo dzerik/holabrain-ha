@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Decode MQTT `query`, `change` and `deviceStatus` objects and nested JSON strings.
+  Ignore malformed envelopes and exclude message identifiers from appliance status.
+- Apply `/hbt` and `/will` availability from their channel names, including bodyless messages.
+  Keep availability receipts separate from observed status freshness.
+- Keep exclusive-mode HTTP recovery polling active unless every appliance has recently
+  delivered non-retained MQTT status. Heartbeats and online-only events no longer keep
+  stale values from being refreshed; cooperative mode retains its no-background-I/O policy.
+
 ## [0.26.4] - 2026-12-24
 
 ### Fixed

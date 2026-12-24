@@ -130,6 +130,48 @@ async def test_default_and_vendor_online_have_distinct_provenance(
     }
 
 
+@pytest.mark.parametrize("wrapper", ["query", "change", "deviceStatus"])
+async def test_vendor_json_string_updates_observed_appliance_values(
+    freezer, setup_at_known_time, config_entry, push, wrapper,
+):
+    owner = config_entry.runtime_data.coordinator
+    freezer.move_to(PUSH_TIME)
+    await push(DEV_TOPIC, {
+        wrapper: '{"washingState":"4","realTemp":"42"}',
+        "msgId": 123, "thingCode": DISHWASHER_CODE,
+    })
+    report = device_report(owner, DISHWASHER_CODE)
+    assert report["status"]["washingState"] == "4"
+    assert report["status"]["realTemp"] == "42"
+    assert wrapper not in report["status"]
+    assert "msgId" not in report["status"]
+    assert "thingCode" not in report["status"]
+    assert report["freshness"]["last_status_push_at"] == PUSH_TIME
+    assert report["freshness"]["state_source"] == "mqtt"
+
+
+@pytest.mark.parametrize(("channel", "expected"), [("hbt", True), ("will", False)])
+@pytest.mark.parametrize("body", ["empty", "conflicting", "status"])
+async def test_mqtt_channel_sets_availability_without_refreshing_status(
+    freezer, setup_at_known_time, config_entry, push, channel, expected, body,
+):
+    owner = config_entry.runtime_data.coordinator
+    before = device_report(owner, DISHWASHER_CODE)
+    freezer.move_to(PUSH_TIME)
+    payload = {"online": not expected} if body == "conflicting" else {}
+    if body == "status":
+        payload = {"status": {"power": "0"}}
+    await push(f"eu/eu_{DISHWASHER_CODE}/{channel}", payload)
+    report = device_report(owner, DISHWASHER_CODE)
+    assert report["state_online"] is expected
+    assert report["status"] == before["status"]
+    assert report["freshness"]["last_status_at"] == POLL_TIME
+    assert report["freshness"]["last_status_push_at"] is None
+    assert report["freshness"]["last_explicit_online"] == {
+        "source": "mqtt", "value": expected, "received_at": PUSH_TIME,
+    }
+
+
 async def test_http_default_keeps_the_previous_explicit_observation(
     cloud: FakeCloud,
     freezer,
@@ -249,8 +291,6 @@ async def test_poll_merges_later_push_or_command_with_the_http_snapshot(
         (DEV_TOPIC, {"onlineChange": {"online": []}}),
         (DEV_TOPIC, {"onlineChange": {"online": "unknown"}}),
         (DEV_TOPIC, {"online": {"arbitrary": 0}}),
-        (f"eu/eu_{DISHWASHER_CODE}/hbt", {"status": {"power": "0"}}),
-        (f"eu/eu_{DISHWASHER_CODE}/will", {"status": {"power": "0"}}),
         (f"eu/eu_{DISHWASHER_CODE}/unexpected-private-topic", {"status": {"power": "0"}}),
         ("eu/eu_another-account/dev", {"status": {"power": "0"}}),
     ],
@@ -456,18 +496,18 @@ async def test_only_current_devices_can_suppress_polling(
     freezer.move_to(POLL_TIME)
     assert await setup_integration()
     owner = config_entry.runtime_data.coordinator
-    retired = f"eu/eu_{LAMP_CODE}/hbt"
-    await push(retired, {})
-    assert owner._push_is_healthy()
+    retired = f"eu/eu_{LAMP_CODE}/dev"
+    await push(retired, {"status": {"power": "1"}})
+    assert not owner._push_is_healthy()
     cloud.devices = [d for d in cloud.devices if d["thingCode"] != LAMP_CODE]
     await owner.async_scan_devices()
-    await push(retired, {})
-    await push("eu/eu_unknown/hbt", {})
+    await push(retired, {"status": {"power": "1"}})
+    await push("eu/eu_unknown/dev", {"status": {"power": "1"}})
     assert not owner._push_is_healthy()
     queries = cloud.calls(cloud.QUERY)
     await owner.async_refresh()
     assert cloud.calls(cloud.QUERY) == queries + 1
-    await push(f"eu/eu_{DISHWASHER_CODE}/hbt", {})
+    await push(DEV_TOPIC, {"status": {"washingState": "2"}})
     await owner.async_refresh()
     assert cloud.calls(cloud.QUERY) == queries + 1
 

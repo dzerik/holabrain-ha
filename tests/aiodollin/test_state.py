@@ -35,6 +35,37 @@ def test_apply_push_status_delta_is_flattened():
     assert updated.get("power") == "1"  # untouched keys survive
 
 
+@pytest.mark.parametrize("wrapper", ["query", "change", "deviceStatus"])
+@pytest.mark.parametrize("encoded", [False, True])
+def test_apply_vendor_state_envelopes(wrapper, encoded):
+    state = DeviceState.from_query("t1", {"power": "0", "realTemp": "23", "modeEU": "4"})
+    values = '{"power":"3","realTemp":"42"}' if encoded else {"power": "3", "realTemp": "42"}
+    updated = state.apply_push({wrapper: values})
+    assert dict(updated.attributes) == {"power": "3", "realTemp": "42", "modeEU": "4"}
+    assert state.get("power") == "0"
+
+
+@pytest.mark.parametrize("wrapper", ["query", "change", "deviceStatus"])
+@pytest.mark.parametrize("value", ['{"broken":', "[]", "false", None])
+def test_invalid_vendor_envelope_does_not_become_a_status_field(wrapper, value):
+    state = DeviceState.from_query("t1", {"power": "3", "realTemp": "23"})
+    updated = state.apply_push({wrapper: value, "realTemp": "42"})
+    assert dict(updated.attributes) == {"power": "3", "realTemp": "42"}
+
+
+def test_deeply_nested_vendor_json_does_not_break_push_processing():
+    state = DeviceState.from_query("t1", {"power": "3"})
+    deeply_nested = "[" * 10000 + "]" * 10000
+    updated = state.apply_push({"query": deeply_nested, "realTemp": "42"})
+    assert dict(updated.attributes) == {"power": "3", "realTemp": "42"}
+
+
+def test_arbitrary_status_text_is_not_decoded_as_an_envelope():
+    state = DeviceState.from_query("t1", {})
+    updated = state.apply_push({"customText": '{"power":"0"}'})
+    assert dict(updated.attributes) == {"customText": '{"power":"0"}'}
+
+
 def test_apply_push_scalar_frame():
     state = DeviceState.from_query("t1", {"power": "1"})
     updated = state.apply_push({"remainTimeL": "42"})

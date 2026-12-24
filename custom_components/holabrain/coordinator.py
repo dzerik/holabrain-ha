@@ -94,7 +94,7 @@ if TYPE_CHECKING:
 MQTT_PUBLISH_TIMEOUT = 10.0
 
 _PUSH_METADATA = frozenset(
-    {"_raw", "_value", "hbt", "metadata", "retain", "timestamp", "ts", "will"}
+    {"_raw", "_value", "hbt", "metadata", "msgId", "retain", "thingCode", "timestamp", "ts", "will"}
 )
 
 
@@ -451,10 +451,15 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         return (len(added), len(removed))
 
     def _push_is_healthy(self) -> bool:
-        """True while the push channel is delivering, so polling would add nothing."""
-        if not self.push_connected or not self._connection_receipts or not self.data:
+        """Skip polling only while every appliance delivers fresh status on this connection."""
+        if not self.push_connected or not self.devices or not self.data:
             return False
-        return dt_util.utcnow() - max(self._connection_receipts.values()) < PUSH_SILENCE_LIMIT
+        now = dt_util.utcnow()
+        return all(
+            (at := self._connection_receipts.get(code)) is not None
+            and now - at < PUSH_SILENCE_LIMIT
+            for code in self.devices
+        )
 
     @property
     def catalog(self) -> DeviceCatalog:
@@ -1140,9 +1145,10 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         if handoff := self.push_certificate.handoff:
             handoff.observe(code, receipt.received_at, fields, online=online is not None, mqtt=True)
         if code in self.devices:
-            self._record_connection_receipt(code, receipt)
+            status = bool(fields.keys() - {"online"})
+            self._record_connection_receipt(code, receipt, status=status)
             self.freshness.record_push(
-                code, receipt, status=bool(fields.keys() - {"online"}), online=online
+                code, receipt, status=status, online=online
             )
             self._apply_delta(code, receipt.received_at, fields, online, "mqtt")
 
@@ -1153,15 +1159,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         receipt = FrameReceipt(channel, frame.retain, frame.received_at)
         if code is None:
             return None, receipt, {}, None
+        if channel in {"hbt", "will"}:
+            return code, receipt, {}, channel == "hbt"
         payload = {key: value for key, value in frame.payload.items() if key not in _PUSH_METADATA}
         for group in ("status", "onlineChange"):
             if not isinstance(payload.get(group), dict):
                 payload.pop(group, None)
         fields, online = push_fields(payload)
-        if channel == "dev":
-            fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
-        else:
-            fields = {"online": fields["online"]} if "online" in fields else {}
+        fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
         return code, receipt, fields, online
 
     def _recover_push(self, frames: list[GapFrame]) -> None:
@@ -1170,7 +1175,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 continue
             if frame.latest_link:
                 self.freshness.record_link(frame.receipt)
-            self._record_connection_receipt(frame.code, frame.receipt)
+            self._record_connection_receipt(
+                frame.code, frame.receipt, status=frame.reported_status
+            )
             self.freshness.record_push(
                 frame.code,
                 frame.receipt,
@@ -1188,7 +1195,12 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     fill_missing=frame.fill_missing,
                 )
 
-    def _record_connection_receipt(self, code: str, receipt: FrameReceipt) -> None:
+    def _record_connection_receipt(
+        self, code: str, receipt: FrameReceipt, *, status: bool
+    ) -> None:
+        # A heartbeat, availability event or retained replay is not current value delivery.
+        if not status or receipt.retain:
+            return
         at = receipt.received_at
         self._connection_receipts[code] = max(at, self._connection_receipts.get(code, at))
 
