@@ -499,6 +499,16 @@ class FakeMqttBroker:
         self.auto_publish_ack = True
         self.publish_error: Exception | None = None
 
+    def diagnostics(self) -> dict[str, Any]:
+        return {
+            "subscriptions": {
+                "requested": len(self.subscriptions),
+                "acknowledged": len(self.subscriptions) if self.connected else 0,
+                "pending": 0, "rejected": 0,
+            },
+            "messages_received": 0, "last_message_at": None,
+        }
+
     def connect(self) -> None:
         self.connect_calls += 1
         if self.connect_error is not None:

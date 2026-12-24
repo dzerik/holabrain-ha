@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Disable capture start while recording and preserve the active session on repeated
+  service calls. Ignore stale journal polls after start, stop and clear actions.
+- Show broker-confirmed, pending and rejected MQTT subscription counts separately
+  from connection status, plus the number of incoming appliance messages.
+- Capture MQTT subscribe/SUBACK, connection and keepalive events without forwarding
+  arbitrary client log text. Keep appliance messages distinct from protocol traffic.
+
 ## [0.26.2] - 2026-12-24
 
 ### Added

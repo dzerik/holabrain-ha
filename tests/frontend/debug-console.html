@@ -52,6 +52,7 @@ function backend() {
     if (data.export) return {journal};
     return {entries, capture: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null},
       status: {mqtt_connected: state.connected, mode: "cooperative", last_push: null,
+        mqtt: {subscriptions: {requested: 3, acknowledged: 3, pending: 0, rejected: 0}, messages_received: 0},
         last_frame: null, certificate: {expires_at: "2030-01-01T10:00:00Z"}},
       devices: [{device_id: `device-${suffix}`, device_ref: `appliance-demo-${suffix}`,
         name: `Demo dishwasher ${suffix}`, model: "MODEL001", device_type: "0xE1",
@@ -128,6 +129,8 @@ window.runDebugChecks = async () => {
   await until(() => element("topic-choice")?.querySelector('option[value="demo/a/dev"]'), "Cached account information loads");
   assert(!state.calls.some(c => c.request.service === "inspect_model"), "Opening does not inspect a model");
   assert(!element("retain").checked && element("qos").value === "0", "Safe publish defaults");
+  assert(element("mqtt-subscriptions").textContent.includes("3/3"), "Broker acknowledgements are visible");
+  assert(element("mqtt-messages").textContent.includes(": 0"), "Connected without incoming messages is explicit");
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const copied = [];
   Object.defineProperty(navigator, "clipboard", {configurable: true,
@@ -141,6 +144,11 @@ window.runDebugChecks = async () => {
   await edit("capture-duration", "15");
   await click("start-capture");
   await until(() => state.active && !element("stop-capture").disabled, "Capture starts");
+  assert(element("start-capture").disabled, "Active capture cannot be started again");
+  const starts = state.calls.filter(c => c.request.service === "debug_capture").length;
+  await click("start-capture");
+  assert(state.calls.filter(c => c.request.service === "debug_capture").length === starts,
+    "Disabled start does not restart the session");
   await click("pause-scroll");
   assert(state.active, "Pausing scrolling keeps capture active");
   await until(() => root.querySelector(".exchange"), "Paired exchange appears");
@@ -149,6 +157,24 @@ window.runDebugChecks = async () => {
   await until(() => exchange.textContent.includes('"code"'), "Expanded bodies are rendered");
   assert(exchange.textContent.includes("MODEL001") && exchange.textContent.includes('"code"'), "Out-of-order request and response are paired");
   checks.push("capture start, scroll pause, paired request/response bodies");
+
+  state.release = null; state.hold = "entry-a";
+  await until(() => state.release, "Active capture poll is held");
+  await click("stop-capture");
+  await until(() => !state.active && element("stop-capture").disabled, "Capture stops");
+  state.hold = null; state.release();
+  await sleep(50); await child.updateComplete;
+  assert(!element("start-capture").disabled && element("stop-capture").disabled,
+    "Late active poll cannot undo stop");
+  state.release = null; state.hold = "entry-a";
+  await until(() => state.release, "Inactive capture poll is held");
+  await click("start-capture");
+  await until(() => state.active && element("start-capture").disabled, "Capture restarts");
+  state.hold = null; state.release();
+  await sleep(50); await child.updateComplete;
+  assert(element("start-capture").disabled && !element("stop-capture").disabled,
+    "Late inactive poll cannot undo start");
+  checks.push("capture buttons, duplicate start prevention and stale poll isolation");
 
   await edit("payload", '{"power":0}');
   await edit("qos", "1", "change");
@@ -210,8 +236,15 @@ window.runDebugChecks = async () => {
 
   await click("export-journal");
   await until(() => state.calls.some(c => c.request.service === "debug_info" && c.request.service_data.export), "Sanitized export action");
+  state.release = null; state.hold = "entry-a";
+  state.events["entry-a"].push({id: 900, at: "2026-01-01T10:00:03Z", transport: "mqtt",
+    kind: "rx", direction: "in", topic: "demo/a/dev", body_format: "json", body: {stale: true}});
+  await until(() => state.release, "A journal page containing an unseen event is held");
   await click("clear-capture");
   await until(() => !root.querySelector(".exchange"), "Clear removes displayed exchanges");
+  state.hold = null; state.release();
+  await sleep(50); await child.updateComplete;
+  assert(child._events.length === 0, "Late journal page cannot restore cleared events");
   assert(state.active, "Clearing does not stop capture");
   checks.push("clipboard topics/profile/scalar values, export and account-scoped clear");
 

@@ -114,7 +114,8 @@ class DebugManager:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="debug_invalid_duration"
             )
-        self._start_until(entry_id, dt_util.utcnow() + timedelta(minutes=duration_minutes))
+        if not self.capture_info(entry_id)["active"]:
+            self._start_until(entry_id, dt_util.utcnow() + timedelta(minutes=duration_minutes))
         return self.capture_info(entry_id)
 
     def stop(self, entry_id: str) -> None:
@@ -227,6 +228,7 @@ class DebugManager:
         frame = coordinator.freshness.last_frame
         result["status"] = {
             "mqtt_connected": coordinator.push_connected,
+            "mqtt": coordinator._mqtt.diagnostics() if coordinator._mqtt is not None else None,
             "mode": coordinator.mode,
             "last_push": coordinator.last_push.isoformat() if coordinator.last_push else None,
             "last_frame": frame.export() if frame else None,

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 import voluptuous as vol
@@ -15,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.holabrain.aiodollin.trace import TraceEvent
+from custom_components.holabrain.aiodollin.transport.mqtt import MqttClient
 from custom_components.holabrain.const import DOMAIN
 from custom_components.holabrain.debug import get_debug_manager
 
@@ -185,6 +188,30 @@ async def test_trace_and_topic_index_are_isolated_between_entries(
     generation = second["journal"]["generation"]
     await call(hass, "debug_capture", config_entry, action="clear")
     assert (await call(hass, "debug_info", other))["journal"]["generation"] == generation
+
+
+async def test_starting_active_capture_preserves_expiry_topics_and_queued_frames(
+    hass, setup_integration, config_entry,
+):
+    assert await setup_integration()
+    manager = get_debug_manager(hass)
+    binding = manager.bind_entry(config_entry.entry_id)
+    first = manager.start(config_entry.entry_id, duration_minutes=1)
+    binding.emit(TraceEvent(
+        dt_util.utcnow(), "mqtt", "rx", "in", topic="demo/device/dev", data=b'{"value":1}',
+    ))
+    await hass.async_block_till_done()
+    topics = manager.journal.topics(config_entry.entry_id)
+    assert topics == ("demo/device/dev",)
+    binding.emit(frame(2))
+    repeated = manager.start(config_entry.entry_id, duration_minutes=15)
+    await hass.async_block_till_done()
+    assert repeated == first
+    assert manager.journal.topics(config_entry.entry_id) == topics
+    assert [
+        event["body"]["value"]
+        for event in manager.info(config_entry.entry_id)["journal"]["events"]
+    ] == [1, 2]
 
 
 async def test_session_owner_expiry_clear_and_unload_drop_queued_callbacks(
@@ -393,6 +420,49 @@ async def test_busy_replacement_disconnect_timeout_and_unload_are_bounded(
         await pending
     assert len(broker.publishes) == 1
     broker.disconnect()
+
+
+async def test_real_transport_callbacks_reach_journal_and_subscription_status(
+    hass, setup_integration, config_entry,
+):
+    assert await setup_integration()
+    coordinator = config_entry.runtime_data.coordinator
+    manager = get_debug_manager(hass)
+    manager.start(config_entry.entry_id)
+    paho = MagicMock()
+    paho.subscribe.return_value = (0, 7)
+    generation = object()
+    with (
+        patch("custom_components.holabrain.coordinator.MqttClient", MqttClient),
+        patch("paho.mqtt.client.Client", return_value=paho),
+    ):
+        candidate = coordinator._make_push_client(
+            endpoint="broker.invalid", port=8883, client_id="test",
+            ssl_context=MagicMock(), generation=generation,
+        )
+    old = coordinator._activate_push(candidate, generation)
+    old.disconnect()
+    topic = f"eu/eu_{DISHWASHER_CODE}/dev"
+
+    def receive():
+        candidate.set_subscriptions({topic})
+        paho.on_connect(paho, None, {}, 0, None)
+        paho.on_subscribe(paho, None, 7, [0], None)
+        paho.on_log(paho, None, 16, "Received PINGRESP")
+        paho.on_message(paho, None, SimpleNamespace(
+            topic=topic, payload=b'{"power":"0"}', retain=False, qos=0, mid=9,
+        ))
+
+    await hass.async_add_executor_job(receive)
+    await hass.async_block_till_done()
+    info = manager.info(config_entry.entry_id)
+    assert info["status"]["mqtt"]["subscriptions"]["acknowledged"] == 1
+    assert info["status"]["mqtt"]["messages_received"] == 1
+    mqtt_events = [event for event in info["journal"]["events"] if event["kind"] != "link"]
+    assert [event["kind"] for event in mqtt_events] == [
+        "subscribe", "connect", "suback", "pingresp", "rx",
+    ]
+    assert mqtt_events[-1]["body"] == {"power": "0"}
 
 
 async def test_mqtt_trace_cannot_cross_capture_restart_or_client_generation(
