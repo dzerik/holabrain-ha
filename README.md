@@ -408,8 +408,17 @@ Both are optional, and both are ordinary Home Assistant frontend clients: they r
 states and call services, never the cloud API. Enabling them adds no cloud traffic.
 
 **Sidebar panel.** Configure → **Panel** → *Show the panel in the sidebar*. One category-aware
-card per appliance, a *Scan* button behind a confirmation, and a diagnostics tab listing every
-entity of the integration with its raw state.
+card per appliance, a *Scan* button behind a confirmation, and searchable diagnostics with
+copy controls for entity IDs and cloud values. Tabs and controls support the keyboard;
+loading, errors and pending commands are shown explicitly. Small transitions respect
+the system's reduced-motion preference.
+
+Administrators also see **Debug**: connection/freshness information, a bounded HTTP/MQTT
+journal, paired request/response bodies, model inspection, snapshots A/B and a manual
+MQTT console with known or custom topics. Copy a whole sanitized response or individual
+values. Capture is off until explicitly started; inspecting a model or sending a message
+requires a button press. See [Collecting diagnostics](docs/diagnostics.md#capture-transport-events-through-actions)
+for limits, body redaction and delivery semantics.
 
 **Dashboard card.** **Settings → Dashboards → ⋮ → Resources → Add resource**:
 

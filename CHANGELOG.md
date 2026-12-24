@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Administrator Debug tab with capture controls, paired HTTP bodies, model inspection,
+  snapshots and a known/custom-topic MQTT console. Add clipboard controls for sanitized
+  cloud values and responses, with a fallback for Home Assistant over LAN HTTP.
+
 - Administrator actions for bounded debug capture, cached connection/topic inspection,
   sanitized JSON export and manual MQTT publication through the active connection.
   Report transport confirmation separately from appliance execution and reject concurrent sends.
@@ -36,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MSmartHome cloud, with interactive login and an `--all` catalogue sweep. Kept as a protocol
   reference for the binary/transparent path; the integration itself uses the flat-JSON plugin
   dialect and needs no codec.
+
+### Changed
+
+- Refine panel and appliance cards with keyboard navigation, searchable diagnostics,
+  explicit loading/error/pending states, responsive spacing and reduced-motion-aware
+  transitions. Preserve an explicitly selected dashboard appliance during registry loading
+  or removal instead of silently selecting a different appliance.
 
 ### Fixed
 

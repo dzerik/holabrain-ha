@@ -64,7 +64,7 @@ class HolabrainToast extends LitElement {
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
         opacity: 0;
         transform: translateY(16px);
-        transition: opacity 0.25s, transform 0.25s;
+        transition: opacity 160ms, transform 160ms;
       }
       .toast.visible {
         opacity: 1;
@@ -86,12 +86,15 @@ class HolabrainToast extends LitElement {
           bottom: 12px;
         }
       }
+      @media (prefers-reduced-motion: reduce) { .toast { transition: none; transform: none; } }
     `;
   }
 
   render() {
     return html`
-      <div class="toast ${this._type} ${this._visible ? "visible" : ""}">
+      <div class="toast ${this._type} ${this._visible ? "visible" : ""}"
+        role=${this._type === "error" ? "alert" : "status"}
+        aria-live=${this._type === "error" ? "assertive" : "polite"} aria-atomic="true">
         ${this._message}
       </div>
     `;

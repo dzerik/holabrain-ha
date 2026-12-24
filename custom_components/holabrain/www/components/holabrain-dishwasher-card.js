@@ -63,13 +63,13 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   static get properties() {
     return {
       ...super.properties,
-      _showAll: { type: Boolean, state: true },
+      _pendingAction: { type: String, state: true },
     };
   }
 
   constructor() {
     super();
-    this._showAll = false;
+    this._pendingAction = "";
   }
 
   static get styles() {
@@ -85,7 +85,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
           align-items: flex-start;
           justify-content: space-between;
           gap: 16px;
-          padding: 16px;
+          padding: 20px;
           flex-wrap: wrap;
         }
         .hero-main {
@@ -93,21 +93,30 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
         }
         .device-name {
           font-size: 16px;
-          font-weight: 500;
+          font-weight: 600;
           margin: 0 0 2px;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          overflow-wrap: anywhere;
         }
         .status {
-          font-size: 28px;
-          font-weight: 300;
+          font-size: 30px;
+          font-weight: 500;
           line-height: 1.15;
           margin: 4px 0 6px;
         }
         .subline {
           font-size: 13px;
           color: var(--hb-muted);
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 12px;
         }
+        .hero-reading { display: inline-flex; align-items: center; gap: 2px; }
+        .model-line { display: flex; align-items: center; gap: 4px; min-height: 28px;
+          color: var(--hb-muted); font-size: 12px; }
+        .status { display: flex; align-items: center; gap: 10px; }
+        .state-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor;
+          flex: 0 0 auto; }
         .hero-side {
           text-align: right;
           margin-left: auto;
@@ -116,10 +125,10 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
           display: flex;
           flex-wrap: wrap;
           gap: 6px;
-          padding: 0 16px 12px;
+          padding: 0 20px 16px;
         }
         .stage {
-          padding: 0 16px 16px;
+          padding: 0 20px 20px;
         }
         .actions {
           display: flex;
@@ -140,9 +149,19 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
           font-size: 13px;
           cursor: pointer;
         }
+        details { padding: 0; }
+        details > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center;
+          padding: 12px 20px; color: var(--hb-muted); font-size: 13px; font-weight: 500;
+          list-style-position: inside; }
+        details > summary::after { content: "+"; margin-left: auto; font-size: 20px; }
+        details[open] > summary::after { content: "−"; }
+        details[open] > .detail-body { animation: hb-detail-in 160ms ease-out; }
+        .detail-body { padding: 0 20px 16px; }
+        @keyframes hb-detail-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { .detail-body { animation: none !important; } }
         @media (max-width: 768px) {
           .hero {
-            padding: 12px;
+            padding: 16px;
           }
           .status {
             font-size: 24px;
@@ -199,21 +218,31 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const status = this._status;
     const minutes = this.numberOf("remaining_time");
     const running = status === "running" || status === "paused";
-    const program = this.hasRole("program") ? this.displayOf("program") : null;
-    const temperature = this.hasRole("temperature")
+    const program = this.stateOf("program") !== null ? this.displayOf("program") : null;
+    const temperature = this.stateOf("temperature") !== null
       ? this.displayOf("temperature")
       : null;
-    const subline = [program, running ? temperature : null]
-      .filter(Boolean)
-      .join(" · ");
     return html`
       <div class="hero">
         <div class="hero-main">
-          <p class="device-name">${device.name}</p>
+          <h2 class="device-name">${device.name}</h2>
+          ${device.model ? html`<div class="model-line"><span>${device.model}</span>
+            <holabrain-copy-button .value=${device.model} .hass=${this.hass}></holabrain-copy-button>
+          </div>` : nothing}
           <div class="status ${STATUS_TONE[status] || ""}">
+            <span class="state-dot" aria-hidden="true"></span>
             ${t(`state_${status}`)}
           </div>
-          ${subline ? html`<div class="subline">${subline}</div>` : nothing}
+          ${program || (running && temperature) ? html`<div class="subline">
+            ${program ? html`<span class="hero-reading">${program}
+              <holabrain-copy-button .value=${this.stateOf("program")} .hass=${this.hass}
+                .label=${`${t("copy")} ${this.labelOf("program")}`}></holabrain-copy-button>
+            </span>` : nothing}
+            ${running && temperature ? html`<span class="hero-reading">${temperature}
+              <holabrain-copy-button .value=${this.stateOf("temperature")} .hass=${this.hass}
+                .label=${`${t("copy")} ${this.labelOf("temperature")}`}></holabrain-copy-button>
+            </span>` : nothing}
+          </div>` : nothing}
         </div>
         ${running && minutes !== null
           ? html`<div class="hero-side">
@@ -221,6 +250,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                 large
                 .label=${t("time_remaining")}
                 .value=${formatMinutes(minutes, t)}
+                .copyValue=${this.stateOf("remaining_time") ?? undefined} .hass=${this.hass}
               ></holabrain-metric>
             </div>`
           : nothing}
@@ -304,28 +334,37 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
           ${this.hasRole("power")
             ? html`<button
                 class=${powered ? "" : "primary"}
-                ?disabled=${!available}
-                @click=${() => this.toggleRole("power")}
+                data-role-action="power" aria-busy=${this._pendingAction === "power" ? "true" : "false"}
+                ?disabled=${!available || this._serviceBusy}
+                @click=${() => this._runAction("power")}
               >
                 <ha-icon icon="mdi:power"></ha-icon>
-                <span>${powered ? t("power_off") : t("power_on")}</span>
+                <span>${this._pendingAction === "power" ? t("sending") : powered ? t("power_off") : t("power_on")}</span>
               </button>`
             : nothing}
           ${this.hasRole("running")
             ? html`<button
                 class=${running ? "" : "primary"}
-                ?disabled=${!available || !powered}
-                @click=${() => this.toggleRole("running")}
+                data-role-action="running" aria-busy=${this._pendingAction === "running" ? "true" : "false"}
+                ?disabled=${!available || !powered || this._serviceBusy}
+                @click=${() => this._runAction("running")}
               >
                 <ha-icon
                   icon=${running ? "mdi:pause" : "mdi:play"}
                 ></ha-icon>
-                <span>${running ? t("pause") : t("start")}</span>
+                <span>${this._pendingAction === "running" ? t("sending") : running ? t("pause") : t("start")}</span>
               </button>`
             : nothing}
         </div>
       </div>
     `;
+  }
+
+  async _runAction(role) {
+    if (this._serviceBusy) return;
+    this._pendingAction = role;
+    try { await this.toggleRole(role); }
+    finally { this._pendingAction = ""; }
   }
 
   _renderOptions(device, t) {
@@ -363,6 +402,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                 (role) => html`<holabrain-metric
                   .label=${this.labelOf(role)}
                   .value=${this.displayOf(role)}
+                  .copyValue=${this.stateOf(role) ?? undefined} .hass=${this.hass}
                 ></holabrain-metric>`
               )}
             </div>`
@@ -388,6 +428,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
             (role) => html`<holabrain-metric
               .label=${this.labelOf(role)}
               .value=${this.displayOf(role)}
+              .copyValue=${this.stateOf(role) ?? undefined} .hass=${this.hass}
             ></holabrain-metric>`
           )}
         </div>
@@ -398,17 +439,15 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   _renderOther(device, t) {
     const others = remainingEntities(device, HANDLED_ROLES);
     if (!others.length) return nothing;
+    const actionable = others.filter(id => ["select", "number", "button", "switch"].includes(id.split(".")[0]));
+    const readings = others.filter(id => !actionable.includes(id));
     return html`
-      <div class="section">
-        <button class="link" @click=${() => (this._showAll = !this._showAll)}>
-          ${this._showAll ? "▾" : "▸"} ${t("show_all")} (${others.length})
-        </button>
-        ${this._showAll
-          ? others.map((entityId) =>
-              renderEntityRow(this.hass, entityId, device.name)
-            )
-          : nothing}
-      </div>
+      ${actionable.length ? html`<div class="section"><h3 class="section-title">${t("controls")}</h3>
+        ${actionable.map(entityId => renderEntityRow(this.hass, entityId, device.name))}
+      </div>` : nothing}
+      ${readings.length ? html`<details class="section"><summary>${t("more_details")} (${readings.length})</summary>
+        <div class="detail-body">${readings.map(entityId => renderEntityRow(this.hass, entityId, device.name))}</div>
+      </details>` : nothing}
     `;
   }
 

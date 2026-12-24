@@ -13,6 +13,7 @@
 import { LitElement, css, html, nothing, define } from "../lit-base.js";
 import { surfaces } from "../styles.js";
 import { mobileBase } from "../mobile-css.js";
+import "./holabrain-copy-button.js";
 
 class HolabrainMetric extends LitElement {
   static get properties() {
@@ -24,6 +25,8 @@ class HolabrainMetric extends LitElement {
       tone: { type: String },
       /** Renders the value at hero size. */
       large: { type: Boolean },
+      copyValue: { attribute: false },
+      hass: { type: Object },
     };
   }
 
@@ -34,6 +37,8 @@ class HolabrainMetric extends LitElement {
     this.icon = "";
     this.tone = "";
     this.large = false;
+    this.copyValue = undefined;
+    this.hass = null;
   }
 
   static get styles() {
@@ -56,8 +61,7 @@ class HolabrainMetric extends LitElement {
           gap: 4px;
           font-size: 12px;
           color: var(--hb-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
+          line-height: 1.4;
         }
         ha-icon {
           --mdc-icon-size: 16px;
@@ -67,12 +71,14 @@ class HolabrainMetric extends LitElement {
           font-size: 18px;
           font-weight: 500;
           font-variant-numeric: tabular-nums;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          overflow-wrap: anywhere;
+          display: flex;
+          align-items: center;
+          gap: 4px;
         }
         .value.large {
-          font-size: 34px;
-          font-weight: 300;
+          font-size: 30px;
+          font-weight: 500;
           line-height: 1.1;
         }
         @media (max-width: 768px) {
@@ -95,7 +101,9 @@ class HolabrainMetric extends LitElement {
           <span>${this.label}</span>
         </div>
         <div class="value ${this.large ? "large" : ""} ${this.tone}">
-          ${this.value || "—"}
+          <span>${this.value || "—"}</span>
+          ${this.copyValue !== undefined ? html`<holabrain-copy-button
+            .value=${this.copyValue} .hass=${this.hass}></holabrain-copy-button>` : nothing}
         </div>
       </div>
     `;

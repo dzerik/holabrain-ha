@@ -148,6 +148,15 @@ Check these fields before sharing:
 
 ### Capture transport events through actions
 
+The administrator **Debug** tab in the HolaBrain panel provides these actions as forms.
+Select the account, optionally filter an appliance, then start capture. Search and
+transport/direction/level filters affect the view; pausing scrolling keeps recording.
+Expand an HTTP exchange to see its paired request and response, including explicit
+labels for excluded or size-limited bodies. Copy controls provide the displayed
+sanitized JSON or individual values; they also work when HA is opened over LAN HTTP.
+The same tab offers snapshots A/B, a model inspector, known/custom MQTT topics and
+JSON download. Ordinary users retain the Devices and Diagnostics tabs.
+
 Administrators can use **Developer tools → Actions** without changing Python log levels:
 
 ```yaml

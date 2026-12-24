@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HolaBrain debug console fixture</title>
+<style>
+  body { margin: 0; font-family: Arial, sans-serif; background: #fafafa; color: #212121;
+    --primary-color: #03a9f4; --primary-background-color: #fafafa;
+    --primary-text-color: #212121; --secondary-text-color: #727272;
+    --divider-color: #ddd; --card-background-color: white; }
+  #result { white-space: pre-wrap; padding: 12px; }
+</style>
+<div id="mount"></div><pre id="result">Loading real components…</pre>
+<script type="module">
+import "../../custom_components/holabrain/www/holabrain-panel.js";
+import "../../custom_components/holabrain/www/holabrain-debug-panel.js";
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+async function until(predicate, message, timeout = 7000) {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
+    if (predicate()) return;
+    await sleep(20);
+  }
+  throw new Error(message);
+}
+const entries = [
+  {entry_id: "entry-a", title: "Demo account A", loaded: true},
+  {entry_id: "entry-b", title: "Demo account B", loaded: true},
+];
+
+function backend() {
+  const state = {calls: [], connected: true, active: false, generation: "g1", events: {},
+    failPublish: false, hold: null, release: null};
+  for (const entry of entries) {
+    state.events[entry.entry_id] = [
+      {id: 1, at: "2026-01-01T10:00:01Z", transport: "http", kind: "response", direction: "in",
+       exchange_id: "pair-demo", model: "MODEL001", path: "/v1/product/function/dict/get",
+       body_format: "json", body: {code: 0, data: ["mode"]}, level: "debug"},
+      {id: 2, at: "2026-01-01T10:00:00Z", transport: "http", kind: "request", direction: "out",
+       exchange_id: "pair-demo", model: "MODEL001", path: "/v1/product/function/dict/get",
+       body_format: "json", body: {model: "MODEL001"}, level: "debug"},
+    ];
+  }
+  const response = (data) => {
+    if (!data.config_entry_id) return {entries};
+    const suffix = data.config_entry_id === "entry-a" ? "a" : "b";
+    const events = state.events[data.config_entry_id].filter(e => e.id > (data.after || 0));
+    const journal = {generation: state.generation, events, next_cursor: events.at(-1)?.id || data.after || 0,
+      dropped: 0, reset: !!data.generation && data.generation !== state.generation};
+    if (data.export) return {journal};
+    return {entries, capture: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null},
+      status: {mqtt_connected: state.connected, mode: "cooperative", last_push: null,
+        last_frame: null, certificate: {expires_at: "2030-01-01T10:00:00Z"}},
+      devices: [{device_id: `device-${suffix}`, device_ref: `appliance-demo-${suffix}`,
+        name: `Demo dishwasher ${suffix}`, model: "MODEL001", device_type: "0xE1",
+        online: true, freshness: {state_source: "http", last_status_at: "2026-01-01T10:00:00Z"}}],
+      topics: [{topic: `demo/${suffix}/dev`, device_ref: `appliance-demo-${suffix}`, channel: "dev", source: "inventory"}],
+      journal};
+  };
+  const hass = {
+    user: {is_admin: true}, locale: {language: "en"}, language: "en", states: {},
+    devices: {}, entities: {}, config: {components: []},
+    async callWS(request) {
+      state.calls.push({request: structuredClone(request), at: performance.now()});
+      if (request.type === "config/entity_registry/list" || request.type === "config/device_registry/list") return [];
+      assert(request.type === "call_service" && request.return_response === true, "Use HA response services");
+      const data = request.service_data;
+      if (request.service === "debug_info") {
+        const value = response(data);
+        if (state.hold === data.config_entry_id && !data.export) {
+          return await new Promise(resolve => { state.release = () => resolve({response: value}); });
+        }
+        return {response: value};
+      }
+      if (request.service === "debug_capture") {
+        if (data.action === "clear") { state.events[data.config_entry_id] = []; state.generation += "x"; }
+        else state.active = data.action === "start";
+        return {response: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null}};
+      }
+      if (request.service === "mqtt_publish") {
+        if (state.failPublish) throw new Error("Delivery unknown: confirmation timeout");
+        return {response: {mid: 42, qos: data.qos, retain: data.retain,
+          delivery: data.qos === 0 ? "network_sent" : "broker_acknowledged"}};
+      }
+      if (request.service === "inspect_model") {
+        const events = state.events[data.config_entry_id];
+        const id = Math.max(0, ...events.map(e => e.id)) + 1;
+        const metadata = {at: "2026-01-01T10:00:02Z", transport: "http", level: "debug",
+          exchange_id: `pair-${data.model}`, model: data.model, path: "/v1/product/function/dict/get", body_format: "json"};
+        events.push({...metadata, id, kind: "request", direction: "out", body: {model: data.model}},
+          {...metadata, id: id+1, kind: "response", direction: "in", body: {code: 0, data: ["delay"]}});
+        return {response: {model: data.model, queried_at: "2026-01-01T10:00:00Z",
+          profile: {device_type: data.device_type, features: ["delay"], params: {mode_codes: {eco: "4"}}}}};
+      }
+      if (request.service === "capture_snapshot") return {response: {slot: data.slot, captured_at: "2026-01-01T10:00:00Z", label: ""}};
+      throw new Error(`Unexpected service ${request.service}`);
+    },
+  };
+  return {state, hass};
+}
+
+window.runDebugChecks = async () => {
+  const checks = [];
+  const {state, hass} = backend();
+  document.querySelector("#mount").replaceChildren();
+  const panel = document.createElement("holabrain-panel");
+  panel.hass = hass;
+  document.querySelector("#mount").append(panel);
+  await panel.updateComplete;
+  const tab = panel.shadowRoot.querySelector("[data-debug-tab]");
+  assert(tab, "Administrator has a debug tab");
+  tab.click();
+  await panel.updateComplete;
+  const child = panel.shadowRoot.querySelector("holabrain-debug-panel");
+  assert(child, "Debug tab renders the real component");
+  const root = child.shadowRoot;
+  const element = id => root.querySelector(`#${id}`);
+  const edit = async (id, value, event = "input") => {
+    const node = element(id);
+    assert(node, `Missing control ${id}`);
+    node.value = value;
+    node.dispatchEvent(new Event(event, {bubbles: true, composed: true}));
+    await child.updateComplete;
+  };
+  const click = async id => { assert(element(id), `Missing button ${id}`); element(id).click(); await child.updateComplete; };
+  await until(() => element("topic-choice")?.querySelector('option[value="demo/a/dev"]'), "Cached account information loads");
+  assert(!state.calls.some(c => c.request.service === "inspect_model"), "Opening does not inspect a model");
+  assert(!element("retain").checked && element("qos").value === "0", "Safe publish defaults");
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const copied = [];
+  Object.defineProperty(navigator, "clipboard", {configurable: true,
+    value: {writeText: async value => copied.push(value)}});
+  root.querySelector("holabrain-copy-button").shadowRoot.querySelector("button").click();
+  await until(() => copied[0] === "demo/a/dev", "Known cloud topic copies exactly");
+  checks.push("admin tab, cached bootstrap, no automatic model requests, QoS/retain defaults");
+
+  await edit("capture-duration", "1.5");
+  assert(element("start-capture").disabled, "Fractional capture duration is invalid");
+  await edit("capture-duration", "15");
+  await click("start-capture");
+  await until(() => state.active && !element("stop-capture").disabled, "Capture starts");
+  await click("pause-scroll");
+  assert(state.active, "Pausing scrolling keeps capture active");
+  await until(() => root.querySelector(".exchange"), "Paired exchange appears");
+  const exchange = root.querySelector(".exchange");
+  exchange.open = true;
+  await until(() => exchange.textContent.includes('"code"'), "Expanded bodies are rendered");
+  assert(exchange.textContent.includes("MODEL001") && exchange.textContent.includes('"code"'), "Out-of-order request and response are paired");
+  checks.push("capture start, scroll pause, paired request/response bodies");
+
+  await edit("payload", '{"power":0}');
+  await edit("qos", "1", "change");
+  await click("send");
+  await until(() => state.calls.some(c => c.request.service === "mqtt_publish"), "Known topic publication");
+  let published = state.calls.filter(c => c.request.service === "mqtt_publish").at(-1).request.service_data;
+  assert(published.topic === "demo/a/dev" && published.qos === 1 && !published.retain, "Known topic and QoS forwarded");
+  await until(() => !element("send").disabled, "Publish completion releases form");
+  await edit("topic-choice", "custom", "change");
+  await edit("topic-custom", "custom/topic");
+  await edit("payload-format", "text", "change");
+  await edit("payload", "точный текст\n");
+  await click("send");
+  await until(() => state.calls.filter(c => c.request.service === "mqtt_publish").length === 2, "Text publication");
+  published = state.calls.filter(c => c.request.service === "mqtt_publish").at(-1).request.service_data;
+  assert(published.payload === "точный текст\n" && published.payload_format === "text", "Text stays exact");
+  await until(() => !element("send").disabled, "Text completion");
+  await edit("topic-custom", "wild/#");
+  assert(element("send").disabled, "Wildcard blocked before service call");
+  await edit("topic-custom", "custom/topic");
+  await edit("payload-format", "json", "change");
+  await edit("payload", "bad-json");
+  assert(element("send").disabled, "Malformed JSON blocked");
+  await edit("payload", "{}");
+  state.failPublish = true;
+  await click("send");
+  await until(() => root.textContent.includes("Delivery unknown"), "Timeout message is visible");
+  state.failPublish = false;
+  checks.push("known/custom topics, exact UTF-8 text, validation, delivery error");
+
+  await edit("model", "MODEL002");
+  await edit("model-type", "0xE1");
+  await click("inspect");
+  await until(() => element("model-result")?.textContent.includes("MODEL002"), "Model result displayed");
+  const modelResult = element("model-result");
+  modelResult.querySelector(".body-head holabrain-copy-button").shadowRoot.querySelector("button").click();
+  await until(() => copied.some(value => value.includes('"MODEL002"')), "Cloud model result copies as JSON");
+  const fields = modelResult.querySelector("details.values");
+  fields.open = true;
+  const scalar = [...fields.querySelectorAll("holabrain-copy-button")].find(button => button.value === "4");
+  assert(scalar, "Cloud scalar field has a copy control");
+  scalar.shadowRoot.querySelector("button").click();
+  await until(() => copied.at(-1) === "4", "Individual cloud value copies exactly");
+  await click("open-model-exchange");
+  await until(() => root.querySelector(".exchange")?.textContent.includes("MODEL002"), "Requested model exchange is located");
+  const modelExchange = root.querySelector(".exchange");
+  await until(() => modelExchange.open, "Requested exchange opens");
+  modelExchange.querySelector("summary").click();
+  await child.updateComplete;
+  await sleep(50);
+  assert(!modelExchange.open, "User can close an exchange opened by model inspector");
+  if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+  else delete navigator.clipboard;
+  await edit("device", "appliance-demo-a", "change");
+  await click("snapshot-a");
+  await until(() => state.calls.some(c => c.request.service === "capture_snapshot"), "Snapshot A");
+  assert(state.calls.find(c => c.request.service === "capture_snapshot").request.service_data.device_id === "device-a", "Snapshot targets HA device");
+  checks.push("explicit model inspector and snapshot device targeting");
+
+  await click("export-journal");
+  await until(() => state.calls.some(c => c.request.service === "debug_info" && c.request.service_data.export), "Sanitized export action");
+  await click("clear-capture");
+  await until(() => !root.querySelector(".exchange"), "Clear removes displayed exchanges");
+  assert(state.active, "Clearing does not stop capture");
+  checks.push("clipboard topics/profile/scalar values, export and account-scoped clear");
+
+  state.connected = false;
+  await until(() => element("send").disabled, "Disconnected broker blocks send");
+  state.connected = true;
+  state.hold = "entry-a";
+  await until(() => state.release, "Old account request is held");
+  await edit("account", "entry-b", "change");
+  assert(!element("model-result")?.textContent.includes("MODEL002"), "Account switch clears previous model result");
+  await until(() => element("topic-choice")?.querySelector('option[value="demo/b/dev"]'), "New account loads while old request waits");
+  state.hold = null;
+  state.release();
+  await sleep(50);
+  assert(!root.textContent.includes("Demo dishwasher a"), "Late old response cannot replace new account");
+  checks.push("disconnection and delayed account response isolation");
+
+  const reads = () => state.calls.filter(c => c.request.service === "debug_info").length;
+  Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "hidden"});
+  document.dispatchEvent(new Event("visibilitychange"));
+  const beforeHide = reads();
+  await sleep(2100);
+  assert(reads() === beforeHide, "Hidden tab stops polling");
+  delete document.visibilityState;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => reads() > beforeHide, "Visible tab resumes polling");
+  panel._tab = 0;
+  await panel.updateComplete;
+  const beforeDetach = reads();
+  await sleep(2100);
+  assert(reads() === beforeDetach, "Disconnected component stops polling");
+  const infoStarts = state.calls.filter(c => c.request.service === "debug_info" && !c.request.service_data.export).map(c => c.at);
+  for (let i = 1; i < infoStarts.length; i++) assert(infoStarts[i] - infoStarts[i-1] >= 1950, "Read cadence is at least two seconds");
+  checks.push("hidden/disconnected timer cleanup and polling cadence");
+
+  panel.hass = {...hass, user: {is_admin: false}};
+  panel._tab = 2;
+  await panel.updateComplete;
+  assert(!panel.shadowRoot.querySelector("[data-debug-tab]"), "Viewer has no debug tab");
+  assert(!panel.shadowRoot.querySelector("holabrain-debug-panel"), "Viewer cannot force a debug child");
+  checks.push("ordinary user retains the original panel without debug access");
+  document.querySelector("#result").textContent = JSON.stringify(checks, null, 2);
+  return checks;
+};
+window.fixtureReady = true;
+window.prepareDebugPreview = async (language = "en") => {
+  const {state, hass} = backend();
+  state.active = true;
+  hass.locale = {language};
+  document.querySelector("#mount").replaceChildren();
+  const panel = document.createElement("holabrain-panel");
+  panel.hass = hass;
+  document.querySelector("#mount").append(panel);
+  await panel.updateComplete;
+  panel.shadowRoot.querySelector("[data-debug-tab]").click();
+  await panel.updateComplete;
+  const child = panel.shadowRoot.querySelector("holabrain-debug-panel");
+  await until(() => child.shadowRoot.querySelector(".exchange"), "Preview data loaded");
+  child.shadowRoot.querySelector(".exchange").open = true;
+  await child.updateComplete;
+  return true;
+};
+document.querySelector("#result").textContent = "Ready: run window.runDebugChecks()";
+</script>
+</html>

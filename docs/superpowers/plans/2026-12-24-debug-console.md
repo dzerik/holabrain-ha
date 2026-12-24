@@ -253,9 +253,9 @@ Services:
 
 **Consumes:** four services and info schema above. Component `<holabrain-debug-panel .hass=${this.hass}>` renders only on the admin debug tab. Reuse current CSS variables/Lit styles and frontend registry helpers; do not put debug logic into the existing device cards.
 
-- [ ] Create the synthetic browser fixture before UI implementation: real Lit/component import, fake HA user/registry/services and a `callWS` request recorder. Responses must use HA's real `result.response` shape. Include ordinary-user, disconnected, live capture, JSON/text send, timeout, switching accounts with delayed old response and inspect-model states. Add a callable async `window.runDebugChecks()` that throws on failed real DOM interactions and returns completed checks; fixtures contain no live host or identifiers.
-- [ ] Start fixture with `.venv/bin/python -m http.server 8765 --bind 127.0.0.1`; use the available browser tool to load `/tests/frontend/debug-console.html` and run the checks. Record initial missing-module/tab RED. Backend fixtures remain in pytest; browser fixtures never connect to HA/cloud.
-- [ ] Implement the child with bounded reactive state and one visible-tab polling timer. Use a response-aware call helper rather than the old base `callService` (which discards responses):
+- [x] Create the synthetic browser fixture before UI implementation: real Lit/component import, fake HA user/registry/services and a `callWS` request recorder. Responses must use HA's real `result.response` shape. Include ordinary-user, disconnected, live capture, JSON/text send, timeout, switching accounts with delayed old response and inspect-model states. Add a callable async `window.runDebugChecks()` that throws on failed real DOM interactions and returns completed checks; fixtures contain no live host or identifiers.
+- [x] Start fixture with `.venv/bin/python -m http.server 8765 --bind 127.0.0.1`; use the available browser tool to load `/tests/frontend/debug-console.html` and run the checks. Record initial missing-module/tab RED. Backend fixtures remain in pytest; browser fixtures never connect to HA/cloud.
+- [x] Implement the child with bounded reactive state and one visible-tab polling timer. Use a response-aware call helper rather than the old base `callService` (which discards responses):
 
 ```javascript
 const result = await this.hass.callWS({
@@ -266,10 +266,10 @@ return result.response;
 ```
 
 The child must guard request generation when account/visibility changes, release timers on `disconnectedCallback`, and avoid updates from old promises. Pause scrolling separately from capture. The topic chooser offers known topics plus custom text; format switch validates JSON before send; retain defaults false, QoS 0. Disable send on invalid/disconnected/busy and show safe backend errors.
-- [ ] Render paired HTTP request/response bodies by `exchange_id`, including out-of-order arrival and explicit omitted/truncated labels. Inspector sends only on click; show queried model/type/profile and allow opening its exchange without confusing it with the selected physical appliance. A/B buttons use the existing snapshot action with HA device ID.
-- [ ] Add EN/RU strings, responsive filters/editor/details and JSON download via a Blob from the sanitized export response. Keep at most 1000 displayed events. Other users retain the two original tabs and cannot access debug through navigation or direct backend calls.
-- [ ] Run `node --input-type=module --check < custom_components/holabrain/www/holabrain-debug-panel.js` and browser interaction checks on desktop/mobile widths. Extend Python panel tests to assert registered assets/version/admin-tab behavior where relevant; do not replace behavioral browser checks with text searches.
-- [ ] Update user docs: starting/stopping capture, body allowlist, model dictionary over HTTPS, known/custom topics, broker ACL and delivery semantics, limits and reload behavior. Run all pytest, Ruff, translations, isolation and hassfest (same current container digest used by CI, or CI itself). Target 0.26.0; commit `feat: add the debug tab and MQTT console`.
+- [x] Render paired HTTP request/response bodies by `exchange_id`, including out-of-order arrival and explicit omitted/truncated labels. Inspector sends only on click; show queried model/type/profile and allow opening its exchange without confusing it with the selected physical appliance. A/B buttons use the existing snapshot action with HA device ID.
+- [x] Add EN/RU strings, responsive filters/editor/details and JSON download via a Blob from the sanitized export response. Keep at most 1000 displayed events. Other users retain the two original tabs and cannot access debug through navigation or direct backend calls.
+- [x] Run `node --input-type=module --check < custom_components/holabrain/www/holabrain-debug-panel.js` and browser interaction checks on desktop/mobile widths. Extend Python panel tests to assert registered assets/version/admin-tab behavior where relevant; do not replace behavioral browser checks with text searches.
+- [x] Update user docs: starting/stopping capture, body allowlist, model dictionary over HTTPS, known/custom topics, broker ACL and delivery semantics, limits and reload behavior. Run all pytest, Ruff, translations, isolation and hassfest (same current container digest used by CI, or CI itself). Target 0.26.0; commit `feat: add the debug tab and MQTT console`.
 
 ## Final acceptance and delivery
 

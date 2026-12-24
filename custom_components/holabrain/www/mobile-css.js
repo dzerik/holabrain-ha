@@ -33,7 +33,7 @@ export const mobileBase = css`
     input,
     select,
     textarea {
-      font-size: 13px;
+      font-size: 16px;
     }
 
     /* Keep a 44px touch target on every interactive control. */

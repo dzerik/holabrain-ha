@@ -1,0 +1,372 @@
+/** Administrator console: all cloud access stays in Home Assistant actions. */
+import { LitElement, html, css, nothing, define } from "./lit-base.js";
+import { controls, surfaces } from "./styles.js";
+import { translator } from "./i18n.js";
+import "./components/holabrain-copy-button.js";
+
+const json = value => JSON.stringify(value, null, 2);
+const bytes = value => new TextEncoder().encode(value).length;
+
+class HolabrainDebugPanel extends LitElement {
+  static get properties() {
+    const state = ["_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
+      "_deviceRef", "_search", "_transport", "_direction", "_level", "_paused", "_duration",
+      "_topicChoice", "_customTopic", "_payload", "_format", "_qos", "_retain",
+      "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
+    return { hass: {type: Object}, ...Object.fromEntries(state.map(key => [key, {state: true}])) };
+  }
+
+  constructor() {
+    super();
+    Object.assign(this, {
+      hass: null, _entries: [], _entry: "", _info: null, _events: [], _busy: {},
+      _error: "", _pollError: "", _deviceRef: "", _search: "", _transport: "", _direction: "",
+      _level: "", _paused: false, _duration: 15, _topicChoice: "", _customTopic: "",
+      _payload: "{}", _format: "json", _qos: 0, _retain: false, _model: "", _modelType: "0xE1",
+      _modelResult: null, _publishResult: null, _snapshot: null, _expanded: {}, _openedModel: "",
+      _context: 0, _cursor: 0, _generation: null, _timer: null, _readContext: null,
+      _lastRead: -Infinity, _running: false,
+    });
+    this._visibility = () => this._syncPolling();
+  }
+
+  static get styles() {
+    return [surfaces, controls, css`
+      :host { display:block; min-width:0; color:var(--primary-text-color,#212121); }
+      * { box-sizing:border-box; }
+      h2 { font-size:1.15rem; margin:0 0 12px; font-weight:500; }
+      h3 { font-size:1rem; margin:0 0 10px; font-weight:500; }
+      h4 { margin:8px 0; font-size:.9rem; font-weight:500; }
+      p { line-height:1.5; margin:8px 0; }
+      .layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr); gap:16px; }
+      .surface { padding:18px; min-width:0; }
+      .account { margin-bottom:16px; }
+      .stack { display:grid; gap:16px; align-content:start; min-width:0; }
+      .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+      .row > label { flex:1 1 160px; }
+      .row.tight > label { flex:0 1 auto; }
+      label { display:grid; gap:6px; font-size:.9rem; min-width:0; }
+      input,select,textarea { width:100%; min-width:0; min-height:42px; padding:9px 10px;
+        border:1px solid var(--divider-color,#ddd); border-radius:6px; font:inherit;
+        color:var(--primary-text-color,#212121); background:var(--card-background-color,#fff); }
+      textarea { resize:vertical; min-height:132px; font:14px/1.5 ui-monospace,monospace; }
+      button { min-height:42px; }
+      button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,
+      summary:focus-visible { outline:2px solid var(--hb-accent); outline-offset:3px; }
+      input[type=checkbox] { width:20px; min-height:20px; margin:0; }
+      .check { display:flex; align-items:center; gap:8px; }
+      .meta { display:flex; flex-wrap:wrap; gap:8px 18px; color:var(--hb-muted); font-size:.86rem; }
+      .status { padding:12px 0 0; line-height:1.6; }
+      .status strong { color:var(--primary-text-color,#212121); font-weight:500; }
+      .status .ok { color:var(--hb-ok); } .status .bad { color:var(--hb-bad); }
+      .help { color:var(--hb-muted); font-size:.85rem; max-width:76ch; }
+      .error { border-left:3px solid var(--hb-bad); padding:10px 12px; margin:0 0 16px; overflow-wrap:anywhere; }
+      .journal { max-height:72vh; overflow:auto; overflow-anchor:none; margin-top:14px; }
+      details { border-top:1px solid var(--divider-color,#ddd); }
+      summary { cursor:pointer; padding:12px 0; line-height:1.5; overflow-wrap:anywhere; }
+      .event-line { display:inline; font-size:.88rem; }
+      time { color:var(--hb-muted); margin-right:8px; font-variant-numeric:tabular-nums; }
+      .target { display:block; color:var(--hb-muted); font-size:.8rem; overflow-wrap:anywhere; }
+      .details { padding:0 0 14px; animation:hb-reveal 160ms ease-out; }
+      .body-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+      .pair { display:grid; gap:12px; }
+      pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.55 ui-monospace,monospace;
+        background:var(--secondary-background-color,#f5f5f5); padding:12px; border-radius:6px;
+        margin:0; max-height:300px; overflow:auto; }
+      .value-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+        gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--divider-color,#ddd);
+        font-size:.8rem; overflow-wrap:anywhere; }
+      .value-row code { white-space:pre-wrap; overflow-wrap:anywhere; }
+      .values { margin-top:8px; }
+      .result { margin-top:12px; animation:hb-reveal 160ms ease-out; }
+      .form { display:grid; gap:12px; }
+      .caption { margin-top:12px; }
+      .empty { color:var(--hb-muted); padding:22px 0; line-height:1.6; }
+      .filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0; }
+      .filters .search { grid-column:1/-1; }
+      @keyframes hb-reveal { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
+      @media (max-width:950px) { .layout { grid-template-columns:1fr; } .journal { max-height:60vh; } }
+      @media (max-width:480px) { .surface { padding:14px; } .filters { grid-template-columns:1fr; }
+        input,select,textarea { font-size:16px; }
+        .row > label { flex-basis:100%; } .value-row { grid-template-columns:minmax(0,1fr) auto; }
+        .value-row > span { grid-column:1/-1; } }
+      @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
+    `];
+  }
+
+  get t() { return translator(this.hass); }
+  get _visible() { return this.isConnected && this.hass?.user?.is_admin && document.visibilityState === "visible"; }
+  get _topic() { return this._topicChoice === "custom" ? this._customTopic : this._topicChoice; }
+  get _device() { return this._info?.devices?.find(d => d.device_ref === this._deviceRef); }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("visibilitychange", this._visibility);
+    this._syncPolling();
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("visibilitychange", this._visibility);
+    this._invalidate();
+    this._running = false;
+  }
+  updated(changed) { if (changed.has("hass")) this._syncPolling(); }
+  _invalidate() {
+    clearTimeout(this._timer); this._timer = null;
+    this._context++; this._readContext = null; this._busy = {};
+  }
+  _syncPolling() {
+    if (!this._visible) {
+      if (this._running) this._invalidate();
+      this._running = false;
+      return;
+    }
+    this._running = true;
+    if (this._timer === null && this._readContext !== this._context) this._schedule();
+  }
+  _schedule() {
+    if (!this._visible || this._timer !== null) return;
+    const delay = Math.max(0, 2000 - (performance.now() - this._lastRead));
+    this._timer = setTimeout(() => { this._timer = null; void this._poll(); }, delay);
+  }
+  _current(context, entry) { return this._visible && context === this._context && entry === this._entry; }
+  async _call(service, data) {
+    const result = await this.hass.callWS({type:"call_service", domain:"holabrain", service,
+      service_data:data, return_response:true});
+    if (!result?.response) throw new Error(this.t("debug_no_response"));
+    return result.response;
+  }
+  async _poll() {
+    if (!this._visible || this._readContext === this._context) return;
+    const context = this._context, entry = this._entry;
+    this._readContext = context; this._lastRead = performance.now();
+    try {
+      const data = entry ? {config_entry_id:entry, after:this._cursor, limit:200,
+        ...(this._generation ? {generation:this._generation} : {})} : {};
+      const info = await this._call("debug_info", data);
+      if (!this._current(context, entry)) return;
+      this._entries = info.entries || this._entries;
+      this._pollError = "";
+      if (!entry) {
+        const first = this._entries.find(e => e.loaded);
+        if (first) this._selectEntry(first.entry_id);
+        return;
+      }
+      this._info = info;
+      const page = info.journal || {};
+      if (page.reset || (this._generation && page.generation !== this._generation)) {
+        this._events = []; this._expanded = {};
+      }
+      const events = new Map(this._events.map(e => [e.id,e]));
+      for (const event of page.events || []) events.set(event.id,event);
+      this._events = [...events.values()].sort((a,b) => a.id-b.id).slice(-1000);
+      this._cursor = page.next_cursor ?? this._cursor;
+      this._generation = page.generation || null;
+      if (this._topicChoice !== "custom" && !info.topics?.some(t => t.topic === this._topicChoice)) {
+        this._topicChoice = info.topics?.[0]?.topic || "custom";
+      }
+      if (!this._model && info.devices?.[0]) {
+        this._model = info.devices[0].model; this._modelType = info.devices[0].device_type;
+      }
+      if (!this._paused && page.events?.length) {
+        await this.updateComplete;
+        if (this._current(context,entry)) this.renderRoot.querySelector(".journal")?.scrollTo({top:0});
+      }
+    } catch (error) {
+      if (this._current(context,entry)) this._pollError = String(error.message || error);
+    } finally {
+      if (context === this._context) { this._readContext = null; this._schedule(); }
+    }
+  }
+  _selectEntry(entry) {
+    this._invalidate(); this._entry = entry; this._info = null; this._events = [];
+    this._cursor = 0; this._generation = null; this._expanded = {}; this._openedModel = "";
+    this._deviceRef = ""; this._search = ""; this._error = ""; this._pollError = "";
+    this._topicChoice = ""; this._customTopic = ""; this._payload = "{}"; this._qos = 0; this._retain = false;
+    this._model = ""; this._modelType = "0xE1"; this._modelResult = null;
+    this._publishResult = null; this._snapshot = null; this._schedule();
+  }
+  async _perform(service, data, kind, accept) {
+    if (!this._visible || !this._entry || this._busy[kind]) return;
+    const context = this._context, entry = this._entry;
+    this._busy = {...this._busy,[kind]:true}; this._error = "";
+    try {
+      const result = await this._call(service,{config_entry_id:entry,...data});
+      if (this._current(context,entry)) accept(result);
+    } catch (error) {
+      if (this._current(context,entry)) this._error = String(error.message || error);
+    } finally {
+      if (this._current(context,entry)) this._busy = {...this._busy,[kind]:false};
+    }
+  }
+  _capture(action) {
+    return this._perform("debug_capture",{action,duration_minutes:this._duration},"capture",result => {
+      this._info = {...this._info,capture:result};
+      if (action === "clear") { this._events = []; this._cursor = 0; this._generation = null; this._expanded = {}; }
+    });
+  }
+  get _publishError() {
+    if (!this._topic || bytes(this._topic)>1024 || /[\0+#]/u.test(this._topic)) return this.t("debug_invalid_topic");
+    if (bytes(this._payload)>65536) return this.t("debug_payload_size");
+    if (this._format === "json") {
+      try { JSON.parse(this._payload); } catch { return this.t("debug_invalid_json"); }
+    }
+    return "";
+  }
+  _send() {
+    if (this._publishError || !this._info?.status?.mqtt_connected) return;
+    this._publishResult = null;
+    return this._perform("mqtt_publish",{topic:this._topic,payload:this._payload,payload_format:this._format,
+      qos:this._qos,retain:this._retain},"publish",result => { this._publishResult = result; });
+  }
+  _inspect() {
+    this._modelResult = null;
+    return this._perform("inspect_model",{model:this._model.trim().toUpperCase(),device_type:this._modelType.trim()},
+      "inspect",result => { this._modelResult = result; });
+  }
+  _snapshotSlot(slot) {
+    if (!this._device?.device_id) return;
+    return this._perform("capture_snapshot",{device_id:this._device.device_id,slot},"snapshot",
+      result => { this._snapshot = result; });
+  }
+  _export() {
+    return this._perform("debug_info",{export:true},"export",result => {
+      const blob = new Blob([json(result)],{type:"application/json"});
+      const url = URL.createObjectURL(blob), link = document.createElement("a");
+      link.href = url; link.download = `holabrain-debug-${new Date().toISOString().replaceAll(":","-")}.json`;
+      link.click(); setTimeout(() => URL.revokeObjectURL(url),0);
+    });
+  }
+  _date(value) { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString(this.hass?.locale?.language || "en") : "—"; }
+  _copy(value) { return html`<holabrain-copy-button .value=${value} .hass=${this.hass}></holabrain-copy-button>`; }
+  _leaves(value, path="", result=[], depth=0) {
+    if (result.length>=80 || depth>6) return result;
+    if (value !== null && typeof value === "object") {
+      for (const [key,child] of Object.entries(value)) this._leaves(child,path ? `${path}.${key}` : key,result,depth+1);
+    } else result.push([path,value]);
+    return result;
+  }
+  _values(value) {
+    return html`<details class="values"><summary>${this.t("debug_copy_values")}</summary>
+      ${this._leaves(value).map(([key,item]) => html`<div class="value-row"><span>${key}</span>
+        <code>${typeof item === "string" ? item : json(item)}</code>${this._copy(item)}</div>`)}</details>`;
+  }
+  _body(event) {
+    if (!event) return html`<p class="help">${this.t("debug_waiting_pair")}</p>`;
+    const hasBody = Object.hasOwn(event,"body");
+    return html`<div><div class="body-head"><h4>${this.t(`debug_${event.kind}`)}</h4>
+      ${hasBody ? this._copy(event.body) : nothing}</div>
+      <div class="meta">${event.status_code ? html`<span>HTTP ${event.status_code}</span>` : nothing}
+        ${event.business_code !== undefined ? html`<span>${this.t("debug_business_code")}: ${event.business_code}</span>` : nothing}
+        ${event.data_size !== undefined ? html`<span>${event.data_size} B</span>` : nothing}</div>
+      ${hasBody ? html`<pre>${json(event.body)}</pre>${this._values(event.body)}` :
+        html`<p class="help">${this.t(event.truncated ? "debug_truncated" : "debug_body_omitted")} ${event.body_format || ""}</p>`}</div>`;
+  }
+  _groups() {
+    const groups = new Map();
+    for (const event of this._events) {
+      const id = event.exchange_id || `event-${event.id}`;
+      if (!groups.has(id)) groups.set(id,{id,events:[]});
+      groups.get(id).events.push(event);
+    }
+    const model = this._device?.model, search = this._search.toLowerCase();
+    return [...groups.values()].filter(group => group.events.some(event =>
+      (!this._transport || event.transport===this._transport) && (!this._direction || event.direction===this._direction) &&
+      (!this._level || event.level===this._level) && (!this._deviceRef || event.device_ref===this._deviceRef || event.model===model)
+    ) && (!search || json(group.events).toLowerCase().includes(search))).reverse();
+  }
+  _toggle(id, open) {
+    const entries = Object.entries({...this._expanded,[id]:open}).slice(-1000);
+    this._expanded = Object.fromEntries(entries);
+  }
+  _journal() {
+    const t = this.t, groups = this._groups();
+    return html`<section class="surface"><h2>${t("debug_journal")}</h2>
+      <div class="row tight"><label>${t("debug_duration")}<input id="capture-duration" type="number" min="1" max="60"
+        .value=${String(this._duration)} @input=${e=>this._duration=Number(e.target.value)}></label>
+        <button id="start-capture" ?disabled=${!this._entry || this._busy.capture || !Number.isInteger(this._duration) || this._duration<1 || this._duration>60}
+          @click=${()=>this._capture("start")}>${t("debug_start")}</button>
+        <button id="stop-capture" ?disabled=${!this._info?.capture?.active || this._busy.capture}
+          @click=${()=>this._capture("stop")}>${t("debug_stop")}</button>
+        <button id="clear-capture" ?disabled=${!this._entry || this._busy.capture} @click=${()=>this._capture("clear")}>${t("debug_clear")}</button>
+        <button id="export-journal" ?disabled=${!this._entry || this._busy.export} @click=${()=>this._export()}>${t("debug_export")}</button>
+        <button id="pause-scroll" aria-pressed=${String(this._paused)} @click=${()=>this._paused=!this._paused}>${t(this._paused?"debug_resume_scroll":"debug_pause_scroll")}</button></div>
+      <div class="filters"><label class="search">${t("debug_search")}<input id="search" type="search" .value=${this._search} @input=${e=>this._search=e.target.value}></label>
+        ${[["transport",["http","mqtt"]],["direction",["in","out","internal"]],["level",["debug","error"]]].map(([key,values])=>html`
+          <label>${t(`debug_${key}`)}<select id=${`${key}-filter`} .value=${this[`_${key}`]} @change=${e=>this[`_${key}`]=e.target.value}>
+            <option value="">${t("debug_all")}</option>${values.map(value=>html`<option value=${value}>${value}</option>`)}</select></label>`)}</div>
+      <div class="meta"><span>${t("debug_events")}: ${this._events.length}/1000</span><span>${t("debug_dropped")}: ${this._info?.journal?.dropped || 0}</span></div>
+      <p class="help">${t("debug_capture_help")}</p>
+      <div class="journal">${groups.length ? groups.map(group=>{
+        const first = group.events.find(e=>e.kind==="request") || group.events[0];
+        const pair = !!first.exchange_id, open = !!this._expanded[group.id] || (this._openedModel && first.model===this._openedModel);
+        return html`<details class=${pair?"exchange":"event"} ?open=${open} @toggle=${e=>this._toggle(group.id,e.target.open)}>
+          <summary><span class="event-line"><time>${this._date(first.at)}</time>${first.transport.toUpperCase()} ${pair?t("debug_exchange"):first.kind}
+            ${first.model || ""}</span><span class="target">${first.path || first.topic || ""}</span></summary>
+          ${open ? html`<div class="details pair">${pair ? html`${this._body(group.events.find(e=>e.kind==="request"))}${this._body(group.events.find(e=>e.kind!=="request"))}` : this._body(first)}</div>` : nothing}
+        </details>`;
+      }) : html`<p class="empty">${t(this._events.length?"debug_no_matches":"debug_empty")}</p>`}</div></section>`;
+  }
+  _mqtt() {
+    const t = this.t;
+    return html`<section class="surface"><h2>${t("debug_mqtt")}</h2><div class="form">
+      <label>${t("debug_topic")}<select id="topic-choice" .value=${this._topicChoice} @change=${e=>this._topicChoice=e.target.value}>
+        ${(this._info?.topics || []).map(item=>html`<option value=${item.topic}>${item.topic} (${item.channel || item.source})</option>`)}
+        <option value="custom">${t("debug_custom_topic")}</option></select></label>
+      ${this._topicChoice==="custom" ? html`<label>${t("debug_custom_topic")}<input id="topic-custom" .value=${this._customTopic} @input=${e=>this._customTopic=e.target.value}></label>` : nothing}
+      <div class="body-head"><span class="help">${this._topic}</span>${this._copy(this._topic)}</div>
+      <div class="row"><label>${t("debug_format")}<select id="payload-format" .value=${this._format} @change=${e=>this._format=e.target.value}>
+        <option value="json">JSON</option><option value="text">${t("debug_text")}</option></select></label>
+        <label>QoS<select id="qos" .value=${String(this._qos)} @change=${e=>this._qos=Number(e.target.value)}>
+          ${[0,1,2].map(qos=>html`<option value=${String(qos)}>${qos}</option>`)}</select></label>
+        <label class="check"><input id="retain" type="checkbox" .checked=${this._retain} @change=${e=>this._retain=e.target.checked}>Retain</label></div>
+      <label>${t("debug_payload")}<textarea id="payload" spellcheck="false" .value=${this._payload} @input=${e=>this._payload=e.target.value}></textarea></label>
+      <div class="help" aria-live="polite">${this._publishError || `${bytes(this._payload)} / 65536 B`}</div>
+      <p class="help">${t("debug_publish_help")}</p>
+      <button id="send" class="primary" ?disabled=${!this._entry || !this._info?.status?.mqtt_connected || !!this._publishError || this._busy.publish}
+        @click=${()=>this._send()}>${t(this._busy.publish?"debug_sending":"debug_send")}</button>
+      ${this._publishResult ? html`<div class="result" role="status">${t(`debug_${this._publishResult.delivery}`)}
+        <span class="help">MID ${this._publishResult.mid}; QoS ${this._publishResult.qos}</span></div>` : nothing}
+    </div></section>`;
+  }
+  _inspector() {
+    const t = this.t, valid = /^[A-Za-z0-9]{8}$/u.test(this._model.trim()) && /^0x[0-9a-f]{2}$/iu.test(this._modelType.trim());
+    return html`<section class="surface"><h2>${t("debug_model")}</h2><p class="help">${t("debug_model_help")}</p>
+      <div class="form"><div class="row"><label>${t("debug_model_code")}<input id="model" maxlength="8" .value=${this._model} @input=${e=>this._model=e.target.value}></label>
+        <label>${t("debug_model_type")}<input id="model-type" .value=${this._modelType} @input=${e=>this._modelType=e.target.value}></label></div>
+        <button id="inspect" ?disabled=${!this._entry || !valid || this._busy.inspect} @click=${()=>this._inspect()}>${t(this._busy.inspect?"debug_loading":"debug_inspect")}</button></div>
+      ${this._modelResult ? html`<div id="model-result" class="result" role="status"><div class="body-head"><h3>${this._modelResult.model}</h3>${this._copy(this._modelResult)}</div>
+        <p class="help">${this._date(this._modelResult.queried_at)}</p><pre>${json(this._modelResult.profile)}</pre>${this._values(this._modelResult.profile)}
+        <button id="open-model-exchange" @click=${()=>{this._deviceRef="";this._search=this._modelResult.model;this._openedModel=this._modelResult.model;}}>${t("debug_open_exchange")}</button></div>` : nothing}
+    </section>`;
+  }
+  render() {
+    if (!this.hass?.user?.is_admin) return nothing;
+    const t = this.t, status = this._info?.status, capture = this._info?.capture;
+    return html`<section class="surface account"><h2>${t("debug_title")}</h2><div class="row">
+      <label>${t("debug_account")}<select id="account" .value=${this._entry} @change=${e=>this._selectEntry(e.target.value)}>
+        ${!this._entry?html`<option value="">${t("debug_loading")}</option>`:nothing}
+        ${this._entries.map(entry=>html`<option value=${entry.entry_id} ?disabled=${!entry.loaded}>${entry.title}${entry.loaded?"":` (${t("debug_not_loaded")})`}</option>`)}</select></label>
+      <label>${t("debug_device")}<select id="device" .value=${this._deviceRef} @change=${e=>{
+        this._deviceRef=e.target.value; this._snapshot=null;
+        if(this._device){this._model=this._device.model;this._modelType=this._device.device_type;}
+      }}><option value="">${t("debug_all_devices")}</option>
+        ${(this._info?.devices || []).map(device=>html`<option value=${device.device_ref}>${device.name} (${device.model})</option>`)}</select></label>
+      <button id="snapshot-a" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("a")}>${t("debug_snapshot_a")}</button>
+      <button id="snapshot-b" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("b")}>${t("debug_snapshot_b")}</button></div>
+      <div class="status" role="status">${status ? html`<strong class=${status.mqtt_connected?"ok":"bad"}>MQTT: ${t(status.mqtt_connected?"debug_connected":"debug_disconnected")}</strong>
+        <div class="meta"><span>${t("debug_recording")}: ${t(capture?.active?"debug_on":"debug_off")}${capture?.active?` ${this._date(capture.expires_at)}`:""}</span>
+          <span>${status.mode}</span><span>${t("debug_last_status")}: ${this._date(status.last_push)}</span>
+          <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span></div>` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
+      ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
+        <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
+        <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>
+        <span>${this._date(this._device.freshness?.last_status_at)}</span></div>`:nothing}
+      ${this._snapshot?html`<p role="status">${t("debug_snapshot_saved")}: ${this._snapshot.slot.toUpperCase()} — ${this._date(this._snapshot.captured_at)}</p>`:nothing}
+    </section>
+    ${this._error || this._pollError ? html`<div class="error" role="alert">${this._error || this._pollError}</div>` : nothing}
+    <div class="layout">${this._journal()}<div class="stack">${this._mqtt()}${this._inspector()}</div></div>`;
+  }
+}
+
+define("holabrain-debug-panel", HolabrainDebugPanel);
