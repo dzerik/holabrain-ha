@@ -150,6 +150,26 @@ async def test_vendor_json_string_updates_observed_appliance_values(
     assert report["freshness"]["state_source"] == "mqtt"
 
 
+async def test_mqtt_header_and_online_change_only_update_availability(
+    freezer, setup_at_known_time, config_entry, push,
+):
+    owner = config_entry.runtime_data.coordinator
+    before = device_report(owner, DISHWASHER_CODE)
+    freezer.move_to(PUSH_TIME)
+    await push(DEV_TOPIC, {
+        "header": {"timeStamp": "1000", "messageNo": "sample-message", "clientId": "sample-client"},
+        "onlineChange": {"online": 0},
+    })
+    report = device_report(owner, DISHWASHER_CODE)
+    assert report["state_online"] is False
+    assert report["status"] == before["status"]
+    assert report["freshness"]["last_status_at"] == POLL_TIME
+    assert report["freshness"]["last_status_push_at"] is None
+    assert report["freshness"]["last_explicit_online"] == {
+        "source": "mqtt", "value": False, "received_at": PUSH_TIME,
+    }
+
+
 @pytest.mark.parametrize(("channel", "expected"), [("hbt", True), ("will", False)])
 @pytest.mark.parametrize("body", ["empty", "conflicting", "status"])
 async def test_mqtt_channel_sets_availability_without_refreshing_status(

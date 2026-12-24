@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.27.0] - 2026-12-25
+## [0.27.1] - 2026-12-25
 
 ### Added
 
@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The dishwasher card now starts the selected programme with the cycle button.
+  Pause and Resume control an existing cycle. Standby shows the staged programme.
+- Ignore MQTT `timeStamp`, `messageNo` and `clientId` when updating appliance status.
+  Messages with only metadata or availability changes no longer postpone HTTP polling.
 - Show paired request/response bodies for day, month and year consumption statistics
   in the Debug journal, with appliance filtering and existing secret redaction.
 
@@ -705,8 +709,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.27.0...HEAD
-[0.27.0]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.0
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...HEAD
+[0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1
 [0.26.7]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...v0.26.7
 [0.26.4]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...v0.26.4
 [0.26.2]: https://github.com/dzerik/holabrain-ha/compare/v0.19.0...v0.26.2

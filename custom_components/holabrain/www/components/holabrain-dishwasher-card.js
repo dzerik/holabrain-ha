@@ -32,6 +32,7 @@ const STAGE_ORDER = ["pre_wash", "main_wash", "rinse", "drying", "finished"];
 const HANDLED_ROLES = [
   "power",
   "running",
+  "start_cycle",
   "auto_door_open",
   "wash_stage",
   "program",
@@ -190,7 +191,8 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const stage = this.stateOf("wash_stage");
     if (stage === "finished") return "finished";
     if (this.isOn("running")) return "running";
-    if (stage !== null && stage !== "idle") return "paused";
+    // The running switch is unknown outside a cycle and off when paused.
+    if (this.stateOf("running") === "off" || (stage !== null && stage !== "idle")) return "paused";
     return "standby";
   }
 
@@ -218,7 +220,9 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const status = this._status;
     const minutes = this.numberOf("remaining_time");
     const running = status === "running" || status === "paused";
-    const program = this.stateOf("program") !== null ? this.displayOf("program") : null;
+    const programRole = status === "standby" && this.stateOf("program_select") !== null
+      ? "program_select" : "program";
+    const program = this.stateOf(programRole) !== null ? this.displayOf(programRole) : null;
     const temperature = this.stateOf("temperature") !== null
       ? this.displayOf("temperature")
       : null;
@@ -235,8 +239,8 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
           </div>
           ${program || (running && temperature) ? html`<div class="subline">
             ${program ? html`<span class="hero-reading">${program}
-              <holabrain-copy-button .value=${this.stateOf("program")} .hass=${this.hass}
-                .label=${`${t("copy")} ${this.labelOf("program")}`}></holabrain-copy-button>
+              <holabrain-copy-button .value=${this.stateOf(programRole)} .hass=${this.hass}
+                .label=${`${t("copy")} ${this.labelOf(programRole)}`}></holabrain-copy-button>
             </span>` : nothing}
             ${running && temperature ? html`<span class="hero-reading">${temperature}
               <holabrain-copy-button .value=${this.stateOf("temperature")} .hass=${this.hass}
@@ -324,10 +328,18 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   }
 
   _renderActions(t) {
-    if (!this.hasRole("power") && !this.hasRole("running")) return nothing;
+    const status = this._status;
+    const running = status === "running";
+    const paused = status === "paused";
+    const cycleRole = running || paused ? "running" : "start_cycle";
+    const cycle = this.stateObj(cycleRole);
+    if (!this.hasRole("power") && !cycle) return nothing;
     const powered = this.isOn("power");
-    const running = this.isOn("running");
     const available = this.isAvailable();
+    // A never-pressed button has state "unknown". Only the running switch needs an on/off value.
+    const canAct = cycleRole === "start_cycle"
+      ? status === "standby" && cycle?.state !== "unavailable"
+      : this.stateOf("running") !== null;
     return html`
       <div class="section">
         <div class="actions">
@@ -342,17 +354,18 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                 <span>${this._pendingAction === "power" ? t("sending") : powered ? t("power_off") : t("power_on")}</span>
               </button>`
             : nothing}
-          ${this.hasRole("running")
+          ${cycle
             ? html`<button
                 class=${running ? "" : "primary"}
-                data-role-action="running" aria-busy=${this._pendingAction === "running" ? "true" : "false"}
-                ?disabled=${!available || !powered || this._serviceBusy}
-                @click=${() => this._runAction("running")}
+                data-role-action=${cycleRole} aria-busy=${this._pendingAction === cycleRole ? "true" : "false"}
+                ?disabled=${!powered || !canAct || this._serviceBusy}
+                @click=${() => this._runAction(cycleRole)}
               >
                 <ha-icon
                   icon=${running ? "mdi:pause" : "mdi:play"}
                 ></ha-icon>
-                <span>${this._pendingAction === "running" ? t("sending") : running ? t("pause") : t("start")}</span>
+                <span>${this._pendingAction === cycleRole ? t("sending")
+                  : running ? t("pause") : paused ? t("resume") : t("start")}</span>
               </button>`
             : nothing}
         </div>
@@ -363,8 +376,15 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   async _runAction(role) {
     if (this._serviceBusy) return;
     this._pendingAction = role;
-    try { await this.toggleRole(role); }
-    finally { this._pendingAction = ""; }
+    try {
+      if (role === "start_cycle") {
+        await this.callService("button", "press", {entity_id: this.entityIdFor(role)});
+      } else {
+        await this.toggleRole(role);
+      }
+    } finally {
+      this._pendingAction = "";
+    }
   }
 
   _renderOptions(device, t) {

@@ -95,10 +95,6 @@ if TYPE_CHECKING:
 MQTT_PUBLISH_TIMEOUT = 10.0
 MQTT_PROBE_TIMEOUT = 3.0
 
-_PUSH_METADATA = frozenset(
-    {"_raw", "_value", "hbt", "metadata", "msgId", "retain", "thingCode", "timestamp", "ts", "will"}
-)
-
 
 @dataclass(slots=True)
 class _OrderedState:
@@ -1195,12 +1191,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             return None, receipt, {}, None
         if channel in {"hbt", "will"}:
             return code, receipt, {}, channel == "hbt"
-        payload = {key: value for key, value in frame.payload.items() if key not in _PUSH_METADATA}
-        for group in ("status", "onlineChange"):
-            if not isinstance(payload.get(group), dict):
-                payload.pop(group, None)
-        fields, online = push_fields(payload)
-        fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
+        fields, online = push_fields(frame.payload)
         return code, receipt, fields, online
 
     def _recover_push(self, frames: list[GapFrame]) -> None:

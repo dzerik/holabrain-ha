@@ -17,6 +17,12 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
+# These keys can occur both on the envelope and inside a flattened group.
+_PUSH_METADATA = frozenset({
+    "_raw", "_value", "clientId", "hbt", "messageNo", "metadata", "msgId", "retain",
+    "thingCode", "timeStamp", "timestamp", "ts", "will",
+})
+
 
 @dataclass(frozen=True, slots=True)
 class DeviceState:
@@ -61,10 +67,12 @@ class DeviceState:
 
 
 def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
-    """Flatten one level of MQTT groups and return the explicit online flag, if any."""
+    """Extract appliance values and explicit availability from an MQTT message."""
     flat: dict[str, Any] = {}
     online = None
     for key, value in payload.items():
+        if key in _PUSH_METADATA:
+            continue
         if key in {"query", "change", "deviceStatus"}:
             if isinstance(value, str):
                 try:
@@ -73,12 +81,14 @@ def push_fields(payload: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
                     continue
             if not isinstance(value, dict):
                 continue
-        if key == "onlineChange" and isinstance(value, dict):
+        if key in {"status", "onlineChange"} and not isinstance(value, dict):
+            continue
+        if key == "onlineChange":
             online = parse_online(value.get("online"))
         elif key == "online" or not isinstance(value, dict):
             flat[key] = value
         else:
-            flat.update(value)
+            flat.update((k, v) for k, v in value.items() if k not in _PUSH_METADATA)
     flat_online = parse_online(flat.get("online"))
     if flat_online is None:
         flat.pop("online", None)

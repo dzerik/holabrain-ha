@@ -46,6 +46,8 @@ export const KNOWN_ROLES = [
   "water_year",
   // dishwasher
   "wash_stage",
+  "start_cycle",
+  "program_select",
   "program",
   "fault",
   "remaining_time",

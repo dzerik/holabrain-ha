@@ -46,6 +46,9 @@ function makeHass() {
   };
   add("switch.demo_power", "power", "on", "Kitchen dishwasher Power");
   add("switch.demo_running", "running", "on", "Kitchen dishwasher Running");
+  add("button.demo_start_cycle", "start_cycle", "unknown", "Kitchen dishwasher Start cycle");
+  add("select.demo_programme", "program_select", "rapid", "Kitchen dishwasher Programme",
+    {options: ["eco", "rapid"]});
   add("sensor.demo_wash_stage", "wash_stage", "washing", "Kitchen dishwasher Wash stage",
     {options: ["idle", "washing", "rinsing", "drying", "finished"]});
   add("sensor.demo_program", "program", "eco", "Kitchen dishwasher Programme");
@@ -113,6 +116,51 @@ window.runPanelChecks = async () => {
   state.hold = null; state.release();
   await until(() => !dishwasher.shadowRoot.querySelector('[data-role-action="power"]').disabled, "Command releases pending state");
   checks.push("device controls preserve commands and prevent duplicate pending sends");
+  const setCycle = async (running, stage) => {
+    const states = {...hass.states};
+    states["switch.demo_running"] = {...states["switch.demo_running"], state: running};
+    states["sensor.demo_wash_stage"] = {...states["sensor.demo_wash_stage"], state: stage};
+    dishwasher.hass = {...hass, states};
+    await dishwasher.updateComplete;
+  };
+  const cycleButton = () => dishwasher.shadowRoot.querySelector('[data-role-action]:not([data-role-action="power"])');
+  const checkCycle = async (label, domain, service, entityId) => {
+    const action = cycleButton();
+    assert(action?.textContent.trim() === label, `Cycle action offers ${label}`);
+    const before = state.calls.length;
+    action.click();
+    await until(() => !cycleButton()?.disabled, "Cycle action released");
+    const call = state.calls.at(-1);
+    assert(state.calls.length === before + 1 && call.domain === domain &&
+      call.service === service && call.data.entity_id === entityId,
+      `${label} calls ${domain}.${service} on ${entityId}`);
+  };
+  await setCycle("unknown", "unknown");
+  await checkCycle("Start", "button", "press", "button.demo_start_cycle");
+  assert(dishwasher.shadowRoot.querySelector(".subline").textContent.includes("rapid"),
+    "Standby shows the staged programme");
+  assert(!dishwasher.shadowRoot.querySelector("holabrain-button-row"),
+    "The main action is the only cycle start button");
+  await setCycle("on", "washing");
+  await checkCycle("Pause", "homeassistant", "turn_off", "switch.demo_running");
+  assert(dishwasher.shadowRoot.querySelector(".subline").textContent.includes("eco"),
+    "A running cycle shows its reported programme");
+  await setCycle("off", "washing");
+  await checkCycle("Resume", "homeassistant", "turn_on", "switch.demo_running");
+  await setCycle("off", "unknown");
+  await checkCycle("Resume", "homeassistant", "turn_on", "switch.demo_running");
+  await setCycle("unknown", "unknown");
+  const states = {...dishwasher.hass.states};
+  states["button.demo_start_cycle"] = {...states["button.demo_start_cycle"], state: "unavailable"};
+  dishwasher.hass = {...hass, states};
+  await dishwasher.updateComplete;
+  assert(cycleButton()?.disabled, "An unavailable start button cannot submit a wash");
+  const entities = {...hass.entities};
+  delete entities["button.demo_start_cycle"];
+  dishwasher.hass = {...dishwasher.hass, entities};
+  await dishwasher.updateComplete;
+  assert(!cycleButton(), "Standby never falls back to the resume switch");
+  checks.push("dishwasher starts a programme separately from pause and resume");
   const scan = root.querySelector('[data-scan]'); scan.click(); await panel.updateComplete;
   const dialog = root.querySelector('dialog');
   assert(dialog?.open, "Scan confirmation uses a modal dialog");
