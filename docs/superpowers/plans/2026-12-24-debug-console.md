@@ -68,8 +68,8 @@ def redact_debug_value(value: object) -> object: ...  # independent copied JSON 
 
 `holabrain.inspect_model` requires `config_entry_id`, uppercase-normalized 8-character alphanumeric `model` and normalized `device_type` (`0xNN`). ONLY response: `{"model": NORMALIZED_SN8, "queried_at": ISO_UTC, "profile": <redacted to_cache()>}`. Type is the requested decoding context, not a physical-device verification. Use `coordinator.client.capabilities.async_get_profile`; do not call `async_resolve` or update coordinator profiles/cache. Validate a loaded HolaBrain entry explicitly; error out for a foreign/missing/unloaded entry. Cloud errors become translated HA exceptions with safe business code, not raw credentials or guessed fallback success.
 
-- [ ] Read the relevant service/HA setup and capability symbols with Serena. Preserve old `async_get_profile(model)` callers. Move `TO_REDACT` into `redaction.py`, import it back in diagnostics to preserve its old import location; extend debug sanitization without a diagnostics/coordinator import cycle.
-- [ ] Write the first regression and admin/nonmutation/error cases in `tests/test_debug_services.py`:
+- [x] Read the relevant service/HA setup and capability symbols with Serena. Preserve old `async_get_profile(model)` callers. Move `TO_REDACT` into `redaction.py`, import it back in diagnostics to preserve its old import location; extend debug sanitization without a diagnostics/coordinator import cycle.
+- [x] Write the first regression and admin/nonmutation/error cases in `tests/test_debug_services.py`:
 
 ```python
 async def test_unbound_model_lookup_does_not_replace_current_profile(
@@ -95,10 +95,10 @@ async def test_unbound_model_lookup_does_not_replace_current_profile(
 ```
 
 Also test a second model, cooperative explicit request, nonadmin `Context(user_id=...)`, malformed model/type, unknown model and unloaded/foreign entries. Count cloud requests on rejected calls using existing `FakeCloud.calls`; no real model/serial in fixtures.
-- [ ] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_services.py tests/aiodollin/test_capability.py`; record expected missing-service/API RED.
-- [ ] Implement the optional forwarding and register the read-only service from `async_setup`. The core forwarding is `return await self._dict_resolver.async_get_profile(model, device_type=device_type)`; service response is `redact_debug_value(profile.to_cache())` wrapped with UTC time.
-- [ ] Add service fields/errors/icons and all five translations, model-inspection docs and changelog. Run focused tests, translations, Ruff, isolation and full pytest once before committing. Target 0.23.0, commit `feat: inspect an unbound appliance model through Home Assistant`.
-- [ ] User-requested manual milestone: after code checks, stage this committed component with a rollback copy, validate HA config and load it on the already-authorized HA target. Call `holabrain.inspect_model` once for `760EY171`/`0xE1` through the selected existing account. Preserve the current appliance profile and report only sanitized capability results. This is a separate manual cloud read, never an automated test or a device command. If the cloud rejects it, report its real outcome.
+- [x] Run `.venv/bin/python -m pytest --no-cov tests/test_debug_services.py tests/aiodollin/test_capability.py`; record expected missing-service/API RED.
+- [x] Implement the optional forwarding and register the read-only service from `async_setup`. The core forwarding is `return await self._dict_resolver.async_get_profile(model, device_type=device_type)`; service response is `redact_debug_value(profile.to_cache())` wrapped with UTC time.
+- [x] Add service fields/errors/icons and all five translations, model-inspection docs and changelog. Run focused tests, translations, Ruff, isolation and full pytest once before committing. Target 0.23.0, commit `feat: inspect an unbound appliance model through Home Assistant`.
+- [x] User-requested manual milestone: after code checks, stage this committed component with a rollback copy, validate HA config and load it on the already-authorized HA target. Call `holabrain.inspect_model` once for `760EY171`/`0xE1` through the selected existing account. Preserve the current appliance profile and report only sanitized capability results. This is a separate manual cloud read, never an automated test or a device command. If the cloud rejects it, report its real outcome.
 
 ### Task 2: Transport events and MQTT publish receipts
 
@@ -144,7 +144,7 @@ class PublishReceipt:
 
 `PublishReceipt.wait` uses Paho's returned `MQTTMessageInfo.wait_for_publish(timeout)` and `is_published()`, not a separately raced MID set. Nonzero publish rc raises a typed client error. Reuse `NetworkError`/`ApiError` where their semantics fit; never leak raw exception text with a payload. Constructor `trace_sink` is optional and observation exceptions are isolated.
 
-- [ ] Write failing tests with the existing HTTP MockTransport and controlled Paho double. Pin the body policy to exactly five routes from the spec; unknown routes and login/token/certificate return `data=None` in every outcome.
+- [x] Write failing tests with the existing HTTP MockTransport and controlled Paho double. Pin the body policy to exactly five routes from the spec; unknown routes and login/token/certificate return `data=None` in every outcome.
 
 ```python
 @pytest.mark.parametrize("path, allowed", [
@@ -158,9 +158,9 @@ def test_body_policy_is_explicit(path, allowed):
 ```
 
 Test paired requests completing out of order, error responses, observer exceptions, immutable/capped byte payloads, malformed JSON and unchanged normal HTTP return/errors. For MQTT cover exact topic/bytes/QoS/retain, disconnected/queue errors, invalid wildcards/NUL/length, early QoS 0 callback, QoS 1/2 receipts, timeout and one delivery to the existing state callback.
-- [ ] Run `.venv/bin/python -m pytest --no-cov tests/aiodollin/test_trace.py tests/aiodollin/test_mqtt_publish.py` and record RED.
-- [ ] Implement event construction around actual `_send` request/response with a fresh local `exchange_id` per attempt. Derive model/resource metadata only from known route/body shapes. Never attach headers; attach body bytes only after route allowlist. Preserve existing HTTP signing and error classification. Add raw-wire MQTT tracing independently of the state callback's JSON wrapping.
-- [ ] Implement `publish` with current-connection check, validation and Paho `publish`; wait only through the receipt, never inside Paho callbacks. Include `trace_sink` in the opt-in facade wiring. Run focused/core isolation/full suite once, lint, changelog/version; target 0.24.0, commit `feat: trace cloud exchanges and expose MQTT publish receipts`.
+- [x] Run `.venv/bin/python -m pytest --no-cov tests/aiodollin/test_trace.py tests/aiodollin/test_mqtt_publish.py` and record RED.
+- [x] Implement event construction around actual `_send` request/response with a fresh local `exchange_id` per attempt. Derive model/resource metadata only from known route/body shapes. Never attach headers; attach body bytes only after route allowlist. Preserve existing HTTP signing and error classification. Add raw-wire MQTT tracing independently of the state callback's JSON wrapping.
+- [x] Implement `publish` with current-connection check, validation and Paho `publish`; wait only through the receipt, never inside Paho callbacks. Include `trace_sink` in the opt-in facade wiring. Run focused/core isolation/full suite once, lint, changelog/version; target 0.24.0, commit `feat: trace cloud exchanges and expose MQTT publish receipts`.
 
 ### Task 3: Bounded sanitized journal
 

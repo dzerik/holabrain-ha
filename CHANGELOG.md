@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add opt-in paired HTTP/MQTT transport observation and validated MQTT publication
+  receipts, without a second broker connection or authentication-body capture.
+
 - Inspect a model's cloud capability dictionary through an administrator action without
   attaching a device or replacing the capabilities of an existing appliance.
 - Renew the MQTT certificate in exclusive mode after checking the new broker connection

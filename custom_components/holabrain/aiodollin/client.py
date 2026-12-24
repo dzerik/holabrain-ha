@@ -20,6 +20,7 @@ from .api.statistics import StatisticsApi
 from .auth.manager import AuthManager
 from .auth.store import TokenStore
 from .const import DEFAULT_REGION, MQTT_CHANNELS, MQTT_TOPIC_TEMPLATE
+from .trace import TraceSink
 from .transport.http import HttpTransport
 
 
@@ -68,9 +69,11 @@ class DollinClient:
         country: str = "RU",
         device_id: str | None = None,
         language: str = "en_US",
+        trace_sink: TraceSink | None = None,
     ) -> DollinClient:
         transport = HttpTransport(
-            http_client, region=region, device_id=device_id, language=language
+            http_client, region=region, device_id=device_id, language=language,
+            trace_sink=trace_sink,
         )
         auth = AuthManager(
             transport, store, account=account, password=password, country=country
