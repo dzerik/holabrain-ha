@@ -79,8 +79,12 @@ class HolabrainCardEditor extends HolabrainDeviceBase {
     if (!this.hass) return nothing;
     const t = this.t;
     const selected = this._config?.device || "";
+    if (this.registryLoading || this.registryError) return html`<p role="status">
+      ${t(this.registryError ? "registry_load_failed" : "loading_devices")}
+      ${this.registryError ? html`<button @click=${this.retryRegistry}>${t("retry")}</button>` : nothing}
+    </p>`;
     return html`
-      <div class="field">
+      <label class="field">
         <span class="label">${t("devices")}</span>
         <select
           @change=${(event) =>
@@ -96,7 +100,7 @@ class HolabrainCardEditor extends HolabrainDeviceBase {
             </option>`
           )}
         </select>
-      </div>
+      </label>
     `;
   }
 }
@@ -138,6 +142,7 @@ class HolabrainCard extends HolabrainDeviceBase {
   static get styles() {
     return [
       surfaces,
+      controls,
       css`
         :host {
           display: block;
@@ -153,11 +158,17 @@ class HolabrainCard extends HolabrainDeviceBase {
   }
 
   render() {
-    if (!this.hass) return nothing;
+    const t = translator(this.hass);
+    if (this.registryLoading || this.registryError) return html`<div class="surface empty"
+      role=${this.registryError ? "alert" : "status"}>
+      <p>${t(this.registryError ? "registry_load_failed" : "loading_devices")}</p>
+      ${this.registryError ? html`<button @click=${this.retryRegistry}>${t("retry")}</button>` : nothing}
+    </div>`;
     const device = this.device;
     if (!device) {
-      const t = translator(this.hass);
-      return html`<div class="surface empty">${t("no_devices")}</div>`;
+      return html`<div class="surface empty" role="status">
+        ${t(this.deviceId ? "selected_device_missing" : "no_devices")}
+      </div>`;
     }
     return html`
       <div @holabrain-toast=${this._onToast}>

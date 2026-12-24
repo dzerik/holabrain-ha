@@ -87,6 +87,98 @@
           "description": "Limit the refresh to the account this device belongs to."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Inspect model capabilities",
+      "description": "Read a cloud model profile through the selected account.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "Account used for the explicit cloud request."
+        },
+        "model": {
+          "name": "Model",
+          "description": "Eight-character sn8 model code."
+        },
+        "device_type": {
+          "name": "Appliance type",
+          "description": "Category code such as 0xE1 for a dishwasher."
+        }
+      }
+    },
+    "debug_info": {
+      "name": "Read debug information",
+      "description": "Read cached connection state, known topics and sanitized events.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "HolaBrain account."
+        },
+        "after": {
+          "name": "Cursor",
+          "description": "Cursor."
+        },
+        "generation": {
+          "name": "Journal generation",
+          "description": "Journal generation."
+        },
+        "limit": {
+          "name": "Event limit",
+          "description": "Event limit."
+        },
+        "export": {
+          "name": "Export journal",
+          "description": "Export journal."
+        }
+      }
+    },
+    "debug_capture": {
+      "name": "Control debug capture",
+      "description": "Start, stop or clear the selected account capture.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "HolaBrain account."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Action."
+        },
+        "duration_minutes": {
+          "name": "Duration (minutes)",
+          "description": "Duration (minutes)."
+        }
+      }
+    },
+    "mqtt_publish": {
+      "name": "Publish MQTT message",
+      "description": "Publish once through the active cloud connection. Broker confirmation does not confirm appliance execution.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "HolaBrain account."
+        },
+        "topic": {
+          "name": "Topic",
+          "description": "Topic."
+        },
+        "payload": {
+          "name": "Payload",
+          "description": "Payload."
+        },
+        "payload_format": {
+          "name": "Payload format",
+          "description": "Payload format."
+        },
+        "qos": {
+          "name": "QoS",
+          "description": "QoS."
+        },
+        "retain": {
+          "name": "Retain",
+          "description": "Retain."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +666,36 @@
     "smart_mode_locked": {
       "message": "The appliance picks its own temperature in Smart mode. Switch to another mode first."
     },
-    "token_refresh_failed": { "message": "Could not refresh the account token: {error}" }
+    "token_refresh_failed": {
+      "message": "Could not refresh the account token: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Select a configured HolaBrain account."
+    },
+    "debug_entry_not_loaded": {
+      "message": "The selected HolaBrain account is not loaded."
+    },
+    "debug_model_query_failed": {
+      "message": "The cloud could not return this model profile (code: {code})."
+    },
+    "debug_invalid_duration": {
+      "message": "Capture duration must be between 1 and 60 minutes."
+    },
+    "debug_invalid_payload": {
+      "message": "Invalid payload: use valid JSON or UTF-8 text up to 64 KiB."
+    },
+    "debug_publish_busy": {
+      "message": "An MQTT publication is already in progress."
+    },
+    "debug_mqtt_disconnected": {
+      "message": "MQTT is not connected."
+    },
+    "debug_publish_unknown": {
+      "message": "MQTT delivery is unknown: confirmation was not received or the connection changed. The message was not retried by the integration."
+    },
+    "debug_publish_rejected": {
+      "message": "MQTT publication was rejected (code: {code}). Delivery may be unknown; the integration did not retry."
+    }
   },
   "issues": {
     "unsupported_category": {

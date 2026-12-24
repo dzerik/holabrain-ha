@@ -715,9 +715,11 @@ class CapabilityApi:
         )
         return await self.chain_for(device_type).async_resolve(ctx)
 
-    async def async_get_profile(self, model: str) -> CapabilityProfile:
-        """Fetch only the cloud capability dictionary for ``model`` (an 8-char ``sn8``)."""
-        return await self._dict_resolver.async_get_profile(model)
+    async def async_get_profile(
+        self, model: str, *, device_type: str = ""
+    ) -> CapabilityProfile:
+        """Fetch only the cloud dictionary, without changing any appliance profile."""
+        return await self._dict_resolver.async_get_profile(model, device_type=device_type)
 
 
 def _frozen(params: Mapping[str, Any]) -> MappingProxyType:

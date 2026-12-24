@@ -20,6 +20,7 @@
 import { LitElement, css, html, nothing, define } from "../lit-base.js";
 import { controls, surfaces } from "../styles.js";
 import { mobileBase } from "../mobile-css.js";
+import "./holabrain-copy-button.js";
 import { entityLabel, formatState, rawState } from "../ha-registry.js";
 
 const rowStyles = css`
@@ -40,11 +41,14 @@ const rowStyles = css`
     flex: 1 1 auto;
     min-width: 0;
     font-size: 14px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    white-space: normal;
     cursor: pointer;
   }
+  button.label { display: block; min-height: 36px; border: 0; background: transparent;
+    padding: 0; color: inherit; text-align: left; font-weight: 400; line-height: 1.4; }
+  button.label:hover { color: var(--hb-accent); background: transparent; }
+  button.label:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 3px; }
   .value {
     flex: 0 0 auto;
     font-size: 14px;
@@ -64,6 +68,7 @@ class RowBase extends LitElement {
       entityId: { type: String },
       label: { type: String },
       deviceName: { type: String },
+      _busy: { state: true },
     };
   }
 
@@ -73,6 +78,7 @@ class RowBase extends LitElement {
     this.entityId = "";
     this.label = "";
     this.deviceName = "";
+    this._busy = false;
   }
 
   get _stateObj() {
@@ -101,11 +107,14 @@ class RowBase extends LitElement {
   }
 
   async _call(domain, service, data) {
+    if (this._busy || !this.hass) return false;
+    this._busy = true;
     try {
       await this.hass.callService(domain, service, {
         entity_id: this.entityId,
         ...data,
       });
+      return true;
     } catch (err) {
       this.dispatchEvent(
         new CustomEvent("holabrain-toast", {
@@ -114,6 +123,9 @@ class RowBase extends LitElement {
           composed: true,
         })
       );
+      return false;
+    } finally {
+      this._busy = false;
     }
   }
 }
@@ -128,21 +140,25 @@ class HolabrainToggleRow extends RowBase {
         .track {
           flex: 0 0 auto;
           width: 48px;
-          height: 28px;
+          height: 44px;
           border-radius: 999px;
           border: none;
           padding: 0;
-          min-height: 28px;
-          background: var(--divider-color, #e0e0e0);
+          min-height: 44px;
+          background: transparent;
           position: relative;
-          transition: background 0.18s;
         }
-        .track.on {
-          background: var(--hb-accent);
+        .track::before { content: ""; position: absolute; inset: 8px 0;
+          border-radius: 999px; background: var(--divider-color, #e0e0e0);
+          transition: background-color 160ms; }
+        .track.on::before { background: var(--hb-accent); }
+        .track:hover:not([disabled]) { background: transparent; }
+        @media (prefers-reduced-motion: reduce) {
+          .track::before, .knob { transition: none !important; }
         }
         .knob {
           position: absolute;
-          top: 3px;
+          top: 11px;
           left: 3px;
           width: 22px;
           height: 22px;
@@ -164,18 +180,20 @@ class HolabrainToggleRow extends RowBase {
     const on = this._stateObj.state === "on";
     return html`
       <div class="row ${this._available ? "" : "unavailable"}">
-        <span class="label" @click=${this._moreInfo}>${this._name}</span>
+        <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <button
           class="track ${on ? "on" : ""}"
           role="switch"
           aria-checked=${on ? "true" : "false"}
           aria-label=${this._name}
-          ?disabled=${!this._available}
+          aria-busy=${this._busy ? "true" : "false"}
+          ?disabled=${!this._available || this._busy}
           @click=${() =>
             this._call("homeassistant", on ? "turn_off" : "turn_on")}
         >
           <span class="knob"></span>
         </button>
+        <holabrain-copy-button .value=${this._stateObj.state} .hass=${this.hass}></holabrain-copy-button>
       </div>
     `;
   }
@@ -227,8 +245,9 @@ class HolabrainNumberRow extends RowBase {
         : attrs.min ?? 0);
     return html`
       <div class="row ${this._available ? "" : "unavailable"}">
-        <span class="label" @click=${this._moreInfo}>${this._name}</span>
+        <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <span class="value">${current}</span>
+        <holabrain-copy-button .value=${stateObj.state} .hass=${this.hass}></holabrain-copy-button>
         <input
           type="range"
           min=${attrs.min ?? 0}
@@ -236,7 +255,8 @@ class HolabrainNumberRow extends RowBase {
           step=${attrs.step ?? 1}
           .value=${String(current)}
           aria-label=${this._name}
-          ?disabled=${!this._available}
+          aria-busy=${this._busy ? "true" : "false"}
+          ?disabled=${!this._available || this._busy}
           @input=${this._onInput}
           @change=${this._onChange}
         />
@@ -256,10 +276,11 @@ class HolabrainSelectRow extends RowBase {
     const options = stateObj.attributes?.options || [];
     return html`
       <div class="row ${this._available ? "" : "unavailable"}">
-        <span class="label" @click=${this._moreInfo}>${this._name}</span>
+        <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <select
           aria-label=${this._name}
-          ?disabled=${!this._available}
+          aria-busy=${this._busy ? "true" : "false"}
+          ?disabled=${!this._available || this._busy}
           @change=${(event) =>
             this._call("select", "select_option", {
               option: event.target.value,
@@ -274,6 +295,7 @@ class HolabrainSelectRow extends RowBase {
             </option>`
           )}
         </select>
+        <holabrain-copy-button .value=${stateObj.state} .hass=${this.hass}></holabrain-copy-button>
       </div>
     `;
   }
@@ -301,10 +323,11 @@ class HolabrainStateRow extends RowBase {
       stateObj.state === "on";
     return html`
       <div class="row ${this._available ? "" : "unavailable"}">
-        <span class="label" @click=${this._moreInfo}>${this._name}</span>
+        <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <span class="value ${problem ? "problem" : ""}">
           ${formatState(this.hass, this.entityId)}
         </span>
+        <holabrain-copy-button .value=${stateObj.state} .hass=${this.hass}></holabrain-copy-button>
       </div>
     `;
   }
@@ -320,9 +343,10 @@ class HolabrainButtonRow extends RowBase {
     if (!stateObj) return nothing;
     return html`
       <div class="row ${this._available ? "" : "unavailable"}">
-        <span class="label" @click=${this._moreInfo}>${this._name}</span>
+        <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <button
-          ?disabled=${!this._available}
+          aria-busy=${this._busy ? "true" : "false"}
+          ?disabled=${!this._available || this._busy}
           @click=${() => this._call("button", "press")}
         >
           <!-- ha-state-icon resolves the integration's icon translations, the

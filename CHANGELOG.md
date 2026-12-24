@@ -7,8 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-24
+
 ### Added
 
+- Administrator Debug tab with capture controls, paired HTTP bodies, model inspection,
+  snapshots and a known/custom-topic MQTT console. Add clipboard controls for sanitized
+  cloud values and responses, with a fallback for Home Assistant over LAN HTTP.
+
+- Administrator actions for bounded debug capture, cached connection/topic inspection,
+  sanitized JSON export and manual MQTT publication through the active connection.
+  Report transport confirmation separately from appliance execution and reject concurrent sends.
+
+- Add opt-in paired HTTP/MQTT transport observation and validated MQTT publication
+  receipts, without a second broker connection or authentication-body capture.
+
+- Inspect a model's cloud capability dictionary through an administrator action without
+  attaching a device or replacing the capabilities of an existing appliance.
 - Renew the MQTT certificate in exclusive mode after checking the new broker connection
   and subscriptions. Account diagnostics show certificate expiry, retry timing and
   cooperative-mode deferral. Preserve status received by the replacement while
@@ -28,7 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reference for the binary/transparent path; the integration itself uses the flat-JSON plugin
   dialect and needs no codec.
 
+### Changed
+
+- Refine panel and appliance cards with keyboard navigation, searchable diagnostics,
+  explicit loading/error/pending states, responsive spacing and reduced-motion-aware
+  transitions. Preserve an explicitly selected dashboard appliance during registry loading
+  or removal instead of silently selecting a different appliance.
+
 ### Fixed
+
+- Normalize invalid Unicode in debug JSON and isolate deferred observer failures so
+  malformed messages cannot break capture callbacks or cause raw callback logging.
 
 - Use Home Assistant's built-in cryptography dependency without redeclaring it in the
   integration manifest, keeping validation compatible with current hassfest.
@@ -44,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to cooperative mode. Manual refresh remains available.
 - Distinguish boolean and numeric status values in snapshot comparisons. Recognize online
   flags with mixed case or surrounding whitespace and treat unrecognized strings as unknown.
+
+### Known limitations
+
+- A journal read already in flight when Clear is pressed can briefly display an old
+  event until the next poll. The server journal and exports remain cleared.
 
 ## [0.19.0] - 2026-09-09
 
@@ -632,7 +662,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/dzerik/holabrain-ha/compare/v0.19.0...v0.26.2
 [0.3.0]: https://github.com/dzerik/holabrain-ha/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dzerik/holabrain-ha/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dzerik/holabrain-ha/releases/tag/v0.1.0

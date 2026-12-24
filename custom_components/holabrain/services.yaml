@@ -62,6 +62,23 @@ refresh_token:
         device:
           integration: holabrain
 
+inspect_model:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+    model:
+      required: true
+      selector:
+        text:
+    device_type:
+      required: true
+      default: "0xE1"
+      selector:
+        text:
+
 capture_snapshot:
   fields:
     device_id:
@@ -81,3 +98,89 @@ capture_snapshot:
       default: ""
       selector:
         text:
+
+debug_info:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: holabrain
+    after:
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    generation:
+      selector:
+        text:
+    limit:
+      default: 200
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+    export:
+      default: false
+      selector:
+        boolean:
+
+debug_capture:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+    action:
+      required: true
+      selector:
+        select:
+          options:
+            - start
+            - stop
+            - clear
+    duration_minutes:
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+
+mqtt_publish:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+    topic:
+      required: true
+      selector:
+        text:
+    payload:
+      required: true
+      selector:
+        text:
+          multiline: true
+    payload_format:
+      default: json
+      selector:
+        select:
+          options:
+            - json
+            - text
+    qos:
+      default: 0
+      selector:
+        select:
+          options:
+            - "0"
+            - "1"
+            - "2"
+    retain:
+      default: false
+      selector:
+        boolean:

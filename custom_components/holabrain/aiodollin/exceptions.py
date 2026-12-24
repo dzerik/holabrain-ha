@@ -47,6 +47,14 @@ class NetworkError(DollinError):
     """The request could not be completed due to a transport/connectivity problem."""
 
 
+class MqttPublishError(NetworkError):
+    """Paho rejected a publication with a numeric transport return code."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(f"MQTT publish rejected (rc={code})")
+        self.code = code
+
+
 class ApiError(DollinError):
     """The cloud rejected the request: a non-success business code, or an HTTP error.
 

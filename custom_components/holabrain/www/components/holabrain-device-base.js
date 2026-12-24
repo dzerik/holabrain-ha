@@ -37,6 +37,9 @@ export class HolabrainDeviceBase extends LitElement {
       /** Device registry id to render; empty means "first available". */
       deviceId: { type: String },
       _registryVersion: { type: Number, state: true },
+      _fallbackLoading: { type: Boolean, state: true },
+      _fallbackError: { type: String, state: true },
+      _serviceBusy: { type: Boolean, state: true },
     };
   }
 
@@ -48,6 +51,8 @@ export class HolabrainDeviceBase extends LitElement {
     this._registrySignature = null;
     this._fallbackRegistry = null;
     this._fallbackLoading = false;
+    this._fallbackError = "";
+    this._serviceBusy = false;
     this._registryVersion = 0;
   }
 
@@ -76,10 +81,8 @@ export class HolabrainDeviceBase extends LitElement {
     if (this._sameSignature(signature)) return;
     this._registrySignature = signature;
     this._devices = buildDevices(this.hass, registry);
-    if (this.deviceId && !this._devices.some((d) => d.id === this.deviceId)) {
-      // The configured device disappeared (removed, renamed integration entry).
-      this.deviceId = "";
-    }
+    // Keep an explicit card target while its registry loads or the device disappears.
+    // Falling back to the first appliance would expose controls for a different device.
     this._onDevicesChanged(this._devices);
   }
 
@@ -94,7 +97,7 @@ export class HolabrainDeviceBase extends LitElement {
 
   /** One-shot registry fetch for frontends without `hass.entities`. */
   async _loadFallbackRegistry() {
-    if (this._fallbackLoading || this._fallbackRegistry) return;
+    if (this._fallbackLoading || this._fallbackRegistry || this._fallbackError) return;
     this._fallbackLoading = true;
     try {
       const [entities, devices] = await Promise.all([
@@ -103,12 +106,27 @@ export class HolabrainDeviceBase extends LitElement {
       ]);
       this._fallbackRegistry = indexRegistryLists(entities, devices);
       this._registryVersion += 1;
-    } catch {
-      this._fallbackRegistry = indexRegistryLists([], []);
+    } catch (error) {
+      this._fallbackError = error?.message || String(error);
     } finally {
       this._fallbackLoading = false;
     }
   }
+
+  get registryLoading() {
+    return !this.hass || ((!this.hass.entities || !this.hass.devices) && this._fallbackLoading);
+  }
+
+  get registryError() {
+    return (!this.hass?.entities || !this.hass?.devices) ? this._fallbackError : "";
+  }
+
+  retryRegistry = () => {
+    this._fallbackError = "";
+    this._fallbackRegistry = null;
+    this._registrySignature = null;
+    this._loadFallbackRegistry();
+  };
 
   /** Every device of this integration, sorted by name. */
   get devices() {
@@ -196,11 +214,16 @@ export class HolabrainDeviceBase extends LitElement {
   // ── actions ─────────────────────────────────────────────────────────────
   /** Call a service, surfacing failures as a toast instead of a dead click. */
   async callService(domain, service, data) {
-    if (!this.hass) return;
+    if (!this.hass || this._serviceBusy) return false;
+    this._serviceBusy = true;
     try {
       await this.hass.callService(domain, service, data);
+      return true;
     } catch (err) {
       this.notify(`${this.t("error_prefix")}: ${err?.message || err}`, "error");
+      return false;
+    } finally {
+      this._serviceBusy = false;
     }
   }
 
@@ -250,6 +273,11 @@ export class HolabrainDeviceBase extends LitElement {
 
   /** Ask the host (panel or card) to show a toast. */
   notify(message, type = "info") {
+    const toast = this.shadowRoot?.querySelector("holabrain-toast");
+    if (toast) {
+      toast.show(message, type);
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent("holabrain-toast", {
         detail: { message, type },

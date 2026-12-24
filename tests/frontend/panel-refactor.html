@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HolaBrain panel refactor fixture</title>
+<style>
+  body { margin: 0; background: #f5f6f7; font: 16px Arial, sans-serif;
+    --primary-color: #0288d1; --primary-background-color: #f5f6f7;
+    --primary-text-color: #202124; --secondary-text-color: #636b75;
+    --divider-color: #dce1e6; --card-background-color: #fff;
+    --success-color: #21865b; --error-color: #c62828; }
+  #results { padding: 16px; white-space: pre-wrap; }
+</style>
+<div id="mount"></div><pre id="results">Loading…</pre>
+<script type="module">
+import "../../custom_components/holabrain/www/holabrain-panel.js";
+import "../../custom_components/holabrain/www/holabrain-card.js";
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const assert = (value, message) => { if (!value) throw new Error(message); };
+const until = async (test, message) => {
+  const end = performance.now() + 4000;
+  while (performance.now() < end) { if (test()) return; await wait(10); }
+  throw new Error(message);
+};
+function makeHass() {
+  const state = {calls: [], failScan: false, hold: null, release: null};
+  const hass = {user: {is_admin: true}, locale: {language: "en"}, language: "en",
+    devices: {
+      dishwasher: {id: "dishwasher", name: "Kitchen dishwasher", manufacturer: "Demo", model: "MODEL001"},
+      lamp: {id: "lamp", name: "Dining room light", manufacturer: "Demo", model: "MODEL002"},
+    }, entities: {}, states: {},
+    async callService(domain, service, data) {
+      state.calls.push({domain, service, data});
+      if (state.hold) await new Promise(resolve => { state.release = resolve; });
+      if (state.failScan && service === "scan_devices") throw new Error("Synthetic cloud refusal");
+    },
+    async callWS(request) {
+      if (request.type === "config/entity_registry/list") return Object.values(hass.entities);
+      if (request.type === "config/device_registry/list") return Object.values(hass.devices);
+      throw new Error(`Unexpected request ${request.type}`);
+    },
+  };
+  const add = (entityId, role, value, name, attrs = {}, device = "dishwasher") => {
+    hass.entities[entityId] = {entity_id: entityId, platform: "holabrain", device_id: device, translation_key: role};
+    hass.states[entityId] = {entity_id: entityId, state: value, attributes: {friendly_name: name, ...attrs}};
+  };
+  add("switch.demo_power", "power", "on", "Kitchen dishwasher Power");
+  add("switch.demo_running", "running", "on", "Kitchen dishwasher Running");
+  add("sensor.demo_wash_stage", "wash_stage", "washing", "Kitchen dishwasher Wash stage",
+    {options: ["idle", "washing", "rinsing", "drying", "finished"]});
+  add("sensor.demo_program", "program", "eco", "Kitchen dishwasher Programme");
+  add("sensor.demo_remaining_time", "remaining_time", "72", "Kitchen dishwasher Time remaining", {unit_of_measurement: "min"});
+  add("sensor.demo_temperature", "temperature", "48", "Kitchen dishwasher Temperature", {unit_of_measurement: "°C"});
+  add("binary_sensor.demo_door", "door", "off", "Kitchen dishwasher Door");
+  add("switch.demo_auto_door_open", "auto_door_open", "on", "Kitchen dishwasher Automatic door opening");
+  add("number.demo_water_softener", "water_softener", "3", "Kitchen dishwasher Water softener", {min: 0, max: 6, step: 1});
+  add("sensor.demo_electricity", "electricity_this_month", "12.6", "Kitchen dishwasher Electricity this month", {unit_of_measurement: "kWh"});
+  add("sensor.demo_water", "water_this_month", "86", "Kitchen dishwasher Water this month", {unit_of_measurement: "L"});
+  add("sensor.demo_raw", "raw_diagnostic", "42", "Kitchen dishwasher Raw diagnostic");
+  add("light.demo_dining", "light", "on", "Dining room light", {}, "lamp");
+  add("sensor.demo_signal", "signal", "-54", "Dining room light Signal", {unit_of_measurement: "dBm"}, "lamp");
+  return {hass, state};
+}
+window.mountRefactorDemo = async () => {
+  const mock = makeHass();
+  const panel = document.createElement("holabrain-panel"); panel.hass = mock.hass;
+  document.querySelector("#mount").replaceChildren(panel);
+  await panel.updateComplete;
+  await wait(30);
+  window.refactorDemo = {...mock, panel};
+  return window.refactorDemo;
+};
+window.runPanelChecks = async () => {
+  const checks = [];
+  const {hass, state, panel} = await window.mountRefactorDemo();
+  const root = panel.shadowRoot;
+  const tabs = root.querySelectorAll('[role="tab"]');
+  assert(tabs.length === 3, "Accessible tabs include administrator debug tab");
+  tabs[0].focus();
+  tabs[0].dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true}));
+  await panel.updateComplete;
+  assert(root.activeElement?.getAttribute("role") === "tab", "Arrow key retains tab focus");
+  root.activeElement.click(); await panel.updateComplete;
+  assert(root.querySelector('#entity-search'), "Diagnostics offers entity search");
+  checks.push("keyboard tabs and labelled tabpanel");
+  const search = root.querySelector('#entity-search');
+  search.value = "sensor.demo_raw"; search.dispatchEvent(new Event("input", {bubbles: true}));
+  await panel.updateComplete;
+  assert(root.querySelectorAll('tbody tr').length === 1, "Search matches technical entity ID");
+  assert(root.querySelector('tbody').textContent.includes("Raw diagnostic"), "Friendly entity name remains visible");
+  search.value = "no-match"; search.dispatchEvent(new Event("input", {bubbles: true}));
+  await panel.updateComplete;
+  assert(root.querySelector('[data-empty-results]'), "Filtered empty state is explicit");
+  root.querySelector('[data-clear-filters]').click(); await panel.updateComplete;
+  let detail;
+  panel.addEventListener("hass-more-info", event => { detail = event.detail.entityId; });
+  root.querySelector('[data-entity-link]').click();
+  assert(detail, "Entity detail is an actual keyboard-accessible button");
+  checks.push("diagnostic search, empty state and entity detail action");
+  root.querySelector('[data-tab-index="0"]').click(); await panel.updateComplete;
+  await wait(30);
+  const wrapper = [...root.querySelectorAll('holabrain-device-card')].find(card => card.deviceId === "dishwasher");
+  const dishwasher = wrapper.shadowRoot.querySelector('holabrain-dishwasher-card');
+  assert(dishwasher, "Dishwasher renders specialized controls");
+  state.hold = true;
+  const power = dishwasher.shadowRoot.querySelector('[data-role-action="power"]');
+  power.click(); await dishwasher.updateComplete;
+  assert(power.disabled || dishwasher.shadowRoot.querySelector('[data-role-action="power"]').disabled,
+    "Command is disabled while pending");
+  const count = state.calls.length;
+  dishwasher.shadowRoot.querySelector('[data-role-action="power"]').click();
+  assert(state.calls.length === count, "Pending command cannot duplicate itself");
+  state.hold = null; state.release();
+  await until(() => !dishwasher.shadowRoot.querySelector('[data-role-action="power"]').disabled, "Command releases pending state");
+  checks.push("device controls preserve commands and prevent duplicate pending sends");
+  const scan = root.querySelector('[data-scan]'); scan.click(); await panel.updateComplete;
+  const dialog = root.querySelector('dialog');
+  assert(dialog?.open, "Scan confirmation uses a modal dialog");
+  assert(root.activeElement?.closest("dialog"), "Modal receives initial focus");
+  dialog.dispatchEvent(new Event("cancel", {cancelable: true})); await panel.updateComplete;
+  assert(!root.querySelector('dialog')?.open, "Escape closes scan dialog");
+  state.failScan = true; scan.click(); await panel.updateComplete;
+  root.querySelector('[data-confirm-scan]').click();
+  await until(() => !panel._scanning, "Failed scan completes UI state");
+  const toast = root.querySelector('holabrain-toast');
+  assert(toast.shadowRoot.textContent.includes("Synthetic cloud refusal"), "Service failure is visible");
+  assert(!toast.shadowRoot.textContent.includes("updated"), "Failed scan never claims success");
+  checks.push("modal focus, cancel and truthful scan error");
+  panel.hass = {...hass, user: {is_admin: false}}; panel._tab = 2;
+  await panel.updateComplete;
+  assert(!root.querySelector('[data-debug-tab]') && !root.querySelector('holabrain-debug-panel'),
+    "Viewer cannot force a debug child");
+  assert(root.querySelectorAll('[role="tab"]').length === 2, "Viewer keeps ordinary tabs");
+  checks.push("ordinary panel remains available without debug access");
+  assert(document.documentElement.scrollWidth <= innerWidth + 1, "Page fits viewport width");
+  document.querySelector('#results').textContent = JSON.stringify(checks, null, 2);
+  return checks;
+};
+window.runCopyChecks = async () => {
+  await import("../../custom_components/holabrain/www/components/holabrain-copy-button.js");
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = document.execCommand;
+  const writes = [];
+  const trigger = document.createElement("button"); trigger.textContent = "Restore focus";
+  const button = document.createElement("holabrain-copy-button");
+  document.body.append(trigger, button);
+  const copy = async value => {
+    button.value = value; await button.updateComplete;
+    button.shadowRoot.querySelector("button").click();
+    await wait(20); await button.updateComplete;
+  };
+  try {
+    Object.defineProperty(navigator, "clipboard", {configurable: true,
+      value: {writeText: async value => writes.push(value)}});
+    await copy({code: 0, modes: ["eco"]});
+    assert(writes[0] === JSON.stringify({code: 0, modes: ["eco"]}, null, 2), "Objects copy formatted JSON");
+    assert(button.shadowRoot.textContent.includes("Copied"), "Success is announced");
+    await copy("точно\n"); assert(writes[1] === "точно\n", "Strings copy exact bytes as text");
+    Object.defineProperty(navigator, "clipboard", {configurable: true, value: undefined});
+    document.execCommand = command => {
+      const field = document.body.querySelector('textarea[readonly]');
+      assert(command === "copy" && field?.value === "LAN value", "Fallback selects exact readonly value");
+      writes.push(field.value); return true;
+    };
+    trigger.focus();
+    await copy("LAN value");
+    assert(!document.body.querySelector('textarea[readonly]'), "Fallback removes temporary DOM");
+    assert(document.activeElement === trigger, "Fallback restores prior focus");
+    let rejectWrite, attempts = 0;
+    Object.defineProperty(navigator, "clipboard", {configurable: true, value: {
+      writeText: () => { attempts++; return new Promise((_resolve, reject) => { rejectWrite = reject; }); }
+    }});
+    document.execCommand = () => true;
+    button.value = "rejected value"; await button.updateComplete;
+    const focusedCopy = button.shadowRoot.querySelector("button");
+    focusedCopy.focus(); focusedCopy.click();
+    await button.updateComplete; await wait(20);
+    focusedCopy.click();
+    assert(attempts === 1, "A busy copy cannot start a second write");
+    rejectWrite(new Error("Synthetic clipboard refusal"));
+    await wait(20); await button.updateComplete;
+    assert(button.shadowRoot.activeElement === focusedCopy, "Rejected primary API fallback preserves copy-button focus");
+    Object.defineProperty(navigator, "clipboard", {configurable: true, value: undefined});
+    document.execCommand = () => false;
+    await copy("unavailable");
+    assert(button.shadowRoot.textContent.includes("Could not copy"), "Failure is announced");
+    button.value = undefined; await button.updateComplete;
+    assert(button.shadowRoot.querySelector("button").disabled, "Undefined is not a copyable value");
+    return ["Clipboard API JSON/text", "HTTP LAN fallback", "focus and DOM cleanup", "primary rejection focus", "failure and undefined"];
+  } finally {
+    if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    else delete navigator.clipboard;
+    document.execCommand = oldExec; trigger.remove(); button.remove();
+  }
+};
+window.runRegistryChecks = async () => {
+  const {hass} = makeHass();
+  const entities = Object.values(hass.entities), devices = Object.values(hass.devices);
+  const releases = [];
+  const fallback = {...hass, entities: undefined, devices: undefined,
+    callWS: request => new Promise(resolve => {
+      releases.push(() => resolve(request.type.includes("entity") ? entities : devices));
+    })};
+  const card = document.createElement("holabrain-card");
+  card.setConfig({device: "lamp"}); card.hass = fallback;
+  document.querySelector('#mount').replaceChildren(card);
+  await card.updateComplete;
+  assert(card.shadowRoot.textContent.includes("Loading"), "Fallback loading is explicit");
+  releases.forEach(release => release());
+  await until(() => card.shadowRoot.querySelector('holabrain-device-card'), "Fallback devices load");
+  assert(card.shadowRoot.querySelector('holabrain-device-card').deviceId === "lamp", "Fallback preserves configured device");
+  card.setConfig({device: "missing-device"});
+  card.hass = {...hass}; await card.updateComplete;
+  assert(!card.shadowRoot.querySelector('holabrain-device-card'), "Missing configured device never controls the first other device");
+  let fails = true;
+  const retryCard = document.createElement("holabrain-card"); retryCard.setConfig({device: "lamp"});
+  retryCard.hass = {...fallback, callWS: async request => {
+    if (fails) throw new Error("Synthetic registry failure");
+    return request.type.includes("entity") ? entities : devices;
+  }};
+  document.querySelector('#mount').replaceChildren(retryCard);
+  await until(() => retryCard.shadowRoot.querySelector('button'), "Failed registry has a retry action");
+  assert(retryCard.shadowRoot.textContent.includes("Could not load"), "Registry failure is distinct from empty inventory");
+  fails = false; retryCard.shadowRoot.querySelector('button').click();
+  await until(() => retryCard.shadowRoot.querySelector('holabrain-device-card'), "Retry restores registry");
+  assert(retryCard.shadowRoot.querySelector('holabrain-device-card').deviceId === "lamp", "Retry preserves explicit device selection");
+  return ["fallback loading", "configured device preservation", "missing device isolation", "registry error and retry"];
+};
+window.panelFixtureReady = true;
+await window.mountRefactorDemo();
+document.querySelector('#results').textContent = "Ready: run window.runPanelChecks()";
+</script>
+</html>

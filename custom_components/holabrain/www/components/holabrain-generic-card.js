@@ -44,28 +44,30 @@ class HolabrainGenericCard extends HolabrainDeviceBase {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding: 16px 16px 8px;
+          padding: 20px 20px 12px;
+          flex-wrap: wrap;
         }
         .name {
           font-size: 16px;
-          font-weight: 500;
+          font-weight: 600;
           margin: 0;
           flex: 1 1 auto;
           min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          overflow-wrap: anywhere;
         }
         .model {
           font-size: 12px;
           color: var(--hb-muted);
-          font-family: ui-monospace, SFMono-Regular, monospace;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
         }
         .hero {
           display: flex;
           gap: 24px;
           align-items: flex-end;
           flex-wrap: wrap;
-          padding: 4px 16px 12px;
+          padding: 0 20px 16px;
         }
       `,
       mobileBase,
@@ -87,12 +89,14 @@ class HolabrainGenericCard extends HolabrainDeviceBase {
               large
               .label=${this.labelOf("machine_status")}
               .value=${this.displayOf("machine_status")}
+              .copyValue=${this.stateOf("machine_status") ?? undefined} .hass=${this.hass}
             ></holabrain-metric>`
           : nothing}
         ${minutes !== null
           ? html`<holabrain-metric
               .label=${this.labelOf("remaining_time")}
               .value=${formatMinutes(minutes, t)}
+              .copyValue=${this.stateOf("remaining_time") ?? undefined} .hass=${this.hass}
             ></holabrain-metric>`
           : nothing}
       </div>
@@ -118,9 +122,10 @@ class HolabrainGenericCard extends HolabrainDeviceBase {
     return html`
       <div class="surface" @holabrain-toast=${this._onToast}>
         <div class="head">
-          <p class="name">${device.name}</p>
+          <h2 class="name">${device.name}</h2>
           ${device.model
-            ? html`<span class="model">${device.model}</span>`
+            ? html`<span class="model">${device.model}<holabrain-copy-button
+                .value=${device.model} .hass=${this.hass}></holabrain-copy-button></span>`
             : nothing}
           ${this.isAvailable()
             ? nothing

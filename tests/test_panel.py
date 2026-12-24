@@ -75,7 +75,7 @@ async def test_card_assets_served_without_the_panel(
     client = await hass_client()
     # Both entry points must be reachable: the panel module and the card module a user
     # adds as a dashboard resource.
-    for module in (PANEL_MODULE, "holabrain-card.js"):
+    for module in (PANEL_MODULE, "holabrain-card.js", "holabrain-debug-panel.js"):
         response = await client.get(f"{PANEL_STATIC_PATH}/{module}")
         assert response.status == 200, module
         assert "define(" in await response.text(), module

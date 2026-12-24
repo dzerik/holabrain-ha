@@ -15,9 +15,11 @@ import { css, html, nothing, define } from "./lit-base.js";
 import { controls, surfaces } from "./styles.js";
 import { mobileBase } from "./mobile-css.js";
 import { HolabrainDeviceBase } from "./components/holabrain-device-base.js";
-import { formatState } from "./ha-registry.js";
+import { entityLabel, formatState } from "./ha-registry.js";
 import "./components/holabrain-device-card.js";
 import "./components/holabrain-toast.js";
+import "./components/holabrain-copy-button.js";
+import "./holabrain-debug-panel.js";
 
 /** Integration version, injected as `?v=` by the panel registration. */
 const VERSION = new URL(import.meta.url).searchParams.get("v") || "";
@@ -32,6 +34,8 @@ class HolabrainPanel extends HolabrainDeviceBase {
       _filter: { type: String, state: true },
       _askScan: { type: Boolean, state: true },
       _scanning: { type: Boolean, state: true },
+      _entitySearch: { type: String, state: true },
+      _entityDevice: { type: String, state: true },
     };
   }
 
@@ -42,206 +46,145 @@ class HolabrainPanel extends HolabrainDeviceBase {
     this._filter = "";
     this._askScan = false;
     this._scanning = false;
+    this._entitySearch = "";
+    this._entityDevice = "";
+  }
+
+  updated(changed) {
+    if (changed.has("_askScan")) {
+      if (this._askScan) {
+        const dialog = this.shadowRoot?.querySelector("dialog");
+        if (dialog && !dialog.open) dialog.showModal();
+        dialog?.querySelector("[data-cancel-scan]")?.focus();
+      } else if (changed.get("_askScan")) {
+        this.shadowRoot?.querySelector("[data-scan]")?.focus();
+      }
+    }
+    if (changed.has("_tab") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.shadowRoot?.querySelector(".content")?.animate(
+        [{ opacity: 0.6, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }],
+        { duration: 160, easing: "ease-out" },
+      );
+    }
+  }
+
+  _onTabKey(event) {
+    const tabs = [...this.shadowRoot.querySelectorAll('[role="tab"]')];
+    const current = tabs.indexOf(event.currentTarget);
+    let target;
+    if (event.key === "ArrowRight") target = (current + 1) % tabs.length;
+    if (event.key === "ArrowLeft") target = (current + tabs.length - 1) % tabs.length;
+    if (event.key === "Home") target = 0;
+    if (event.key === "End") target = tabs.length - 1;
+    if (target === undefined) return;
+    event.preventDefault();
+    tabs[target].focus();
+  }
+
+  _closeScan(event) {
+    event?.preventDefault();
+    this.shadowRoot?.querySelector("dialog")?.close();
+    this._askScan = false;
   }
 
   static get styles() {
-    return [
-      surfaces,
-      controls,
-      css`
-        :host {
-          display: block;
-          min-height: 100%;
-          box-sizing: border-box;
-          font-family: var(
-            --paper-font-body1_-_font-family,
-            "Roboto",
-            sans-serif
-          );
-          color: var(--primary-text-color);
-          background: var(--primary-background-color);
-        }
-        .top {
-          padding: 16px 16px 0;
-        }
-        .scan-btn {
-          margin-left: auto;
-          background: none;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.4));
-          border-radius: 999px;
-          color: var(--primary-text-color);
-          cursor: pointer;
-          font: inherit;
-          font-size: 0.85rem;
-          padding: 6px 14px;
-        }
-        .scan-btn:hover:not([disabled]) {
-          background: var(--secondary-background-color);
-        }
-        .scan-btn[disabled] {
-          opacity: 0.6;
-          cursor: default;
-        }
-        .confirm-backdrop {
-          position: fixed;
-          inset: 0;
-          background: rgba(0, 0, 0, 0.45);
-          display: grid;
-          place-items: center;
-          z-index: 10;
-          padding: 16px;
-        }
-        .confirm {
-          background: var(--card-background-color, #fff);
-          border-radius: 16px;
-          padding: 20px;
-          max-width: 460px;
-          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-        }
-        .confirm h2 {
-          margin: 0 0 10px;
-          font-size: 1.1rem;
-        }
-        .confirm p {
-          margin: 0 0 18px;
-          color: var(--secondary-text-color);
-          line-height: 1.45;
-        }
-        .confirm .actions {
-          display: flex;
-          gap: 10px;
-          justify-content: flex-end;
-        }
-        .confirm button {
-          border-radius: 999px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.4));
-          background: none;
-          color: var(--primary-text-color);
-          cursor: pointer;
-          font: inherit;
-          padding: 8px 16px;
-        }
-        .confirm button.danger {
-          background: var(--error-color, #db4437);
-          border-color: transparent;
-          color: #fff;
-        }
-        .header {
-          display: flex;
-          align-items: baseline;
-          gap: 8px;
-          margin-bottom: 12px;
-        }
-        .header h1 {
-          margin: 0;
-          font-size: 24px;
-          font-weight: 400;
-        }
-        .version {
-          font-size: 13px;
-          color: var(--hb-muted);
-          font-family: ui-monospace, SFMono-Regular, monospace;
-        }
-        .tabs {
-          display: flex;
-          border-bottom: 2px solid var(--divider-color, #e0e0e0);
-          overflow-x: auto;
-          scrollbar-width: none;
-        }
-        .tabs::-webkit-scrollbar {
-          display: none;
-        }
-        .tab {
-          padding: 12px 24px;
-          cursor: pointer;
-          font-size: 14px;
-          font-weight: 500;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-          color: var(--hb-muted);
-          border-bottom: 2px solid transparent;
-          margin-bottom: -2px;
-          user-select: none;
-          white-space: nowrap;
-        }
-        .tab.active {
-          color: var(--hb-accent);
-          border-bottom-color: var(--hb-accent);
-        }
-        .content {
-          padding: 16px;
-        }
-        .chips {
-          margin-bottom: 16px;
-        }
-        .grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-          gap: 16px;
-          align-items: start;
-        }
-        .empty {
-          padding: 32px 16px;
-          text-align: center;
-          color: var(--hb-muted);
-        }
-        table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 13px;
-        }
-        th {
-          text-align: left;
-          font-weight: 500;
-          color: var(--hb-muted);
-          text-transform: uppercase;
-          font-size: 11px;
-          letter-spacing: 0.5px;
-        }
-        th,
-        td {
-          padding: 8px 12px;
-          border-bottom: 1px solid var(--divider-color, #e0e0e0);
-        }
-        tbody tr {
-          cursor: pointer;
-        }
-        tbody tr:hover {
-          background: var(--secondary-background-color, #f5f5f5);
-        }
-        code {
-          font-family: ui-monospace, SFMono-Regular, monospace;
-          font-size: 12px;
-        }
-        .scroll {
-          overflow-x: auto;
-        }
-        @media (max-width: 768px) {
-          .top {
-            padding: 8px 8px 0;
-          }
-          .content {
-            padding: 8px;
-          }
-          .header h1 {
-            font-size: 20px;
-          }
-          .tab {
-            padding: 10px 14px;
-            font-size: 12px;
-          }
-          .grid {
-            grid-template-columns: 1fr;
-          }
-        }
-      `,
-      mobileBase,
-    ];
+    return [surfaces, controls, css`
+      :host { display: block; min-height: 100%; box-sizing: border-box;
+        font-family: var(--paper-font-body1_-_font-family, "Roboto", sans-serif);
+        color: var(--primary-text-color); background: var(--primary-background-color); }
+      * { box-sizing: border-box; }
+      .shell { max-width: 1440px; margin: 0 auto; }
+      .top { padding: 28px 24px 0; }
+      .header { display: flex; align-items: center; gap: 20px; margin-bottom: 24px; }
+      .heading { min-width: 0; flex: 1; }
+      .title-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+      h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.5px; }
+      .subtitle { margin: 7px 0 0; color: var(--hb-muted); font-size: 14px; line-height: 1.5; }
+      .version { color: var(--hb-muted); font-size: 12px; }
+      .scan-btn { flex: 0 0 auto; }
+      .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--divider-color, #dce1e6);
+        overflow-x: auto; scrollbar-width: thin; }
+      .tab { flex: 0 0 auto; min-height: 48px; margin: 0; padding: 10px 2px;
+        border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none;
+        color: var(--hb-muted); font-size: 14px; font-weight: 500; white-space: nowrap; }
+      .tab.active { color: var(--hb-accent); border-bottom-color: var(--hb-accent); }
+      .content { padding: 24px; min-width: 0; }
+      .chips { margin-bottom: 20px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+        gap: 20px; align-items: start; }
+      .grid > * { min-width: 0; }
+      .empty, .notice { padding: 32px 24px; text-align: center; color: var(--hb-muted); }
+      .empty p, .notice p { margin: 0 0 12px; line-height: 1.5; }
+      .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 20px; }
+      .toolbar label { display: grid; gap: 7px; color: var(--hb-muted); font-size: 13px; }
+      .toolbar .search-field { flex: 1 1 240px; }
+      .toolbar input, .toolbar select { width: 100%; min-height: 42px; font: inherit;
+        color: var(--primary-text-color); background: var(--card-background-color, white);
+        border: 1px solid var(--divider-color, #dce1e6); border-radius: 8px; padding: 9px 12px; }
+      .toolbar select { min-width: 180px; }
+      table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+      th { text-align: left; color: var(--hb-muted); font-size: 12px; font-weight: 500;
+        background: var(--secondary-background-color, #f8f9fa); }
+      th, td { padding: 12px 16px; border-bottom: 1px solid var(--divider-color, #dce1e6);
+        vertical-align: middle; overflow-wrap: anywhere; }
+      tbody tr:last-child td { border-bottom: 0; }
+      tbody tr:hover { background: var(--secondary-background-color, #f8f9fa); }
+      .device-column { width: 25%; }
+      .state-column { width: 24%; }
+      .entity-link { border: 0; background: transparent; padding: 0; min-height: 28px;
+        color: var(--primary-text-color); font-size: 14px; font-weight: 500; text-align: left;
+        justify-content: flex-start; }
+      .entity-link:hover { color: var(--hb-accent); text-decoration: underline; background: none; }
+      .technical-id, .state-value { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .technical-id code { min-width: 0; overflow-wrap: anywhere; color: var(--hb-muted);
+        font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+      .state-value > span { min-width: 0; overflow-wrap: anywhere; }
+      .state-value holabrain-copy-button { margin-left: auto; }
+      .mobile-device { display: none; }
+      .scroll { overflow: hidden; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .confirm { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
+        overflow: auto; border: 1px solid var(--divider-color, #dce1e6); border-radius: 16px;
+        padding: 24px; color: var(--primary-text-color); background: var(--card-background-color, white);
+        box-shadow: 0 12px 48px rgb(0 0 0 / 20%); }
+      .confirm[open] { animation: hb-dialog-in 160ms ease-out; }
+      .confirm::backdrop { background: rgb(0 0 0 / 40%); }
+      .confirm h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+      .confirm p { margin: 0 0 24px; color: var(--hb-muted); line-height: 1.6; }
+      .confirm .actions { display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; }
+      @keyframes hb-dialog-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @media (max-width: 768px) {
+        .top { padding: 20px 16px 0; }
+        .content { padding: 16px; }
+        .header { align-items: start; gap: 12px; margin-bottom: 18px; }
+        h1 { font-size: 24px; }
+        .subtitle { font-size: 13px; }
+        .tabs { gap: 20px; }
+        .grid { grid-template-columns: 1fr; gap: 16px; }
+        .toolbar { gap: 12px; }
+        .toolbar label { width: 100%; }
+      }
+      @media (max-width: 560px) {
+        .header { flex-wrap: wrap; }
+        .heading { flex-basis: calc(100% - 24px); }
+        .scan-btn { min-height: 40px; }
+        .device-column { display: none; }
+        .mobile-device { display: block; margin-top: 2px; color: var(--hb-muted); font-size: 11px; }
+        .state-column { width: 31%; }
+        th, td { padding: 10px 12px; }
+        .technical-id { gap: 2px; }
+        .state-value { flex-wrap: wrap; gap: 2px; }
+      }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    `, mobileBase];
   }
 
   _onDevicesChanged(devices) {
     if (this._filter && !devices.some((device) => device.id === this._filter)) {
       this._filter = "";
+    }
+    if (this._entityDevice && !devices.some((device) => device.id === this._entityDevice)) {
+      this._entityDevice = "";
     }
   }
 
@@ -258,6 +201,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
       <div class="chips">
         <button
           class="chip ${this._filter ? "" : "active"}"
+          aria-pressed=${this._filter ? "false" : "true"}
           @click=${() => (this._filter = "")}
         >
           ${t("devices")} · ${devices.length}
@@ -276,6 +220,8 @@ class HolabrainPanel extends HolabrainDeviceBase {
 
   _renderDevices() {
     const t = this.t;
+    if (this.registryLoading) return this._renderRegistryState();
+    if (this.registryError) return this._renderRegistryState();
     if (!this.devices.length) {
       return html`<div class="empty">
         <p>${t("no_devices")}</p>
@@ -297,39 +243,83 @@ class HolabrainPanel extends HolabrainDeviceBase {
 
   _renderEntities() {
     const t = this.t;
+    if (this.registryLoading || this.registryError) return this._renderRegistryState();
     const rows = [];
+    const query = this._entitySearch.trim().toLocaleLowerCase();
     for (const device of this.devices) {
+      if (this._entityDevice && device.id !== this._entityDevice) continue;
       for (const entityId of device.entityIds) {
-        rows.push({ device, entityId });
+        const name = entityLabel(this.hass, entityId, device.name);
+        const value = formatState(this.hass, entityId);
+        if (query && !`${device.name} ${name} ${entityId} ${value}`.toLocaleLowerCase().includes(query)) continue;
+        rows.push({ device, entityId, name, value });
       }
     }
-    if (!rows.length) {
+    if (!this.devices.length) {
       return html`<div class="empty">${t("no_devices")}</div>`;
     }
     return html`
+      <div class="toolbar">
+        <label class="search-field">${t("search_entities")}
+          <input id="entity-search" type="search" .value=${this._entitySearch}
+            @input=${event => (this._entitySearch = event.target.value)}>
+        </label>
+        <label>${t("devices")}
+          <select .value=${this._entityDevice}
+            @change=${event => (this._entityDevice = event.target.value)}>
+            <option value="">${t("all_devices")}</option>
+            ${this.devices.map(device => html`<option value=${device.id}>${device.name}</option>`)}
+          </select>
+        </label>
+      </div>
+      ${!rows.length ? html`<div class="empty surface" data-empty-results>
+        <p>${t("no_results")}</p>
+        <button data-clear-filters @click=${() => { this._entitySearch = ""; this._entityDevice = ""; }}>
+          ${t("clear_filters")}
+        </button>
+      </div>` : html`
       <div class="surface scroll">
         <table>
+          <caption class="sr-only">${t("diagnostics")}</caption>
           <thead>
             <tr>
-              <th>${t("devices")}</th>
-              <th>${t("entities")}</th>
-              <th>${t("status")}</th>
+              <th class="device-column" scope="col">${t("devices")}</th>
+              <th scope="col">${t("entity_name")}</th>
+              <th class="state-column" scope="col">${t("status")}</th>
             </tr>
           </thead>
           <tbody>
             ${rows.map(
-              ({ device, entityId }) => html`
-                <tr @click=${() => this.moreInfo(entityId)}>
-                  <td>${device.name}</td>
-                  <td><code>${entityId}</code></td>
-                  <td>${formatState(this.hass, entityId)}</td>
+              ({ device, entityId, name, value }) => html`
+                <tr>
+                  <td class="device-column">${device.name}</td>
+                  <td>
+                    <button class="entity-link" data-entity-link @click=${() => this.moreInfo(entityId)}>${name}</button>
+                    <small class="mobile-device">${device.name}</small>
+                    <div class="technical-id"><code>${entityId}</code>
+                      <holabrain-copy-button .value=${entityId} .hass=${this.hass}></holabrain-copy-button>
+                    </div>
+                  </td>
+                  <td><div class="state-value"><span>${value}</span>
+                    <holabrain-copy-button .value=${this.hass?.states?.[entityId]?.state}
+                      .hass=${this.hass}></holabrain-copy-button>
+                  </div></td>
                 </tr>
               `
             )}
           </tbody>
         </table>
       </div>
+      `}
     `;
+  }
+
+  _renderRegistryState() {
+    const t = this.t;
+    return html`<div class="notice surface" role=${this.registryError ? "alert" : "status"}>
+      <p>${t(this.registryError ? "registry_load_failed" : "loading_devices")}</p>
+      ${this.registryError ? html`<button @click=${this.retryRegistry}>${t("retry")}</button>` : nothing}
+    </div>`;
   }
 
   /**
@@ -341,21 +331,22 @@ class HolabrainPanel extends HolabrainDeviceBase {
    */
   _renderScanConfirm() {
     const t = this.t;
-    return html`<div
-      class="confirm-backdrop"
+    return html`<dialog
+      class="confirm" aria-labelledby="scan-title" aria-describedby="scan-description"
+      @cancel=${this._closeScan}
       @click=${(event) => {
-        if (event.target === event.currentTarget) this._askScan = false;
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) this._closeScan(event);
       }}
     >
-      <div class="confirm">
-        <h2>${t("scan")}</h2>
-        <p>⚠️ ${t("scan_warning")}</p>
+        <h2 id="scan-title">${t("scan")}</h2>
+        <p id="scan-description">${t("scan_warning")}</p>
         <div class="actions">
-          <button @click=${() => (this._askScan = false)}>${t("scan_cancel")}</button>
-          <button class="danger" @click=${this._scan}>${t("scan_confirm")}</button>
+          <button data-cancel-scan @click=${this._closeScan}>${t("scan_cancel")}</button>
+          <button class="danger" data-confirm-scan @click=${this._scan}>${t("scan_confirm")}</button>
         </div>
-      </div>
-    </div>`;
+    </dialog>`;
   }
 
   /** Show a toast directly, without an event round-trip. */
@@ -367,8 +358,8 @@ class HolabrainPanel extends HolabrainDeviceBase {
     this._askScan = false;
     this._scanning = true;
     try {
-      await this.callService("holabrain", "scan_devices", {});
-      this._showToast(this.t("scan_done"));
+      const succeeded = await this.callService("holabrain", "scan_devices", {});
+      if (succeeded) this._showToast(this.t("scan_done"));
     } catch (err) {
       this._showToast(`${this.t("scan_failed")}: ${err?.message || err}`, "error");
     } finally {
@@ -378,36 +369,47 @@ class HolabrainPanel extends HolabrainDeviceBase {
 
   render() {
     const t = this.t;
-    const tabs = [t("devices"), t("diagnostics")];
+    const admin = this.hass?.user?.is_admin === true;
+    const tabs = [t("devices"), t("diagnostics"), ...(admin ? [t("debug")] : [])];
+    const activeTab = this._tab < tabs.length ? this._tab : 0;
     return html`
-      <div class="top">
+      <div class="shell"><div class="top">
         <div class="header">
-          <h1>${t("panel_title")}</h1>
-          ${VERSION ? html`<span class="version">v${VERSION}</span>` : nothing}
+          <div class="heading"><div class="title-line">
+            <h1 id="panel-title">${t("panel_title")}</h1>
+            ${VERSION ? html`<span class="version">v${VERSION}</span>` : nothing}
+          </div><p class="subtitle">${t("panel_subtitle")}</p></div>
           <button
-            class="scan-btn"
+            class="scan-btn" data-scan aria-haspopup="dialog"
             ?disabled=${this._scanning}
             @click=${() => (this._askScan = true)}
           >
             ${this._scanning ? t("scanning") : t("scan")}
           </button>
         </div>
-        <div class="tabs">
+        <div class="tabs" role="tablist" aria-labelledby="panel-title">
           ${tabs.map(
-            (label, index) => html`<div
-              class="tab ${this._tab === index ? "active" : ""}"
+            (label, index) => html`<button
+              class="tab ${activeTab === index ? "active" : ""}"
+              id=${`tab-${index}`} role="tab" aria-selected=${activeTab === index ? "true" : "false"}
+              aria-controls="panel-content" tabindex=${activeTab === index ? "0" : "-1"}
+              data-tab-index=${index} ?data-debug-tab=${index === 2}
               @click=${() => (this._tab = index)}
+              @keydown=${this._onTabKey}
             >
               ${label}
-            </div>`
+            </button>`
           )}
         </div>
       </div>
       ${this._askScan ? this._renderScanConfirm() : nothing}
-      <div class="content" @holabrain-toast=${this._onToast}>
-        ${this._tab === 0 ? this._renderDevices() : this._renderEntities()}
+      <div class="content" id="panel-content" role="tabpanel" aria-labelledby=${`tab-${activeTab}`}
+        @holabrain-toast=${this._onToast}>
+        ${activeTab === 2 && admin ? html`<holabrain-debug-panel .hass=${this.hass}></holabrain-debug-panel>`
+          : activeTab === 0 ? this._renderDevices() : this._renderEntities()}
       </div>
       <holabrain-toast></holabrain-toast>
+      </div>
     `;
   }
 }

@@ -11,6 +11,7 @@ import json
 import logging
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -36,7 +37,8 @@ from ..exceptions import (
     RateLimitError,
     TokenExpiredError,
 )
-from ..redact import redact_path
+from ..redact import pseudonym, redact_path
+from ..trace import TraceEvent, TraceSink, body_trace_allowed, emit_trace, trace_resource
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,6 +99,7 @@ class HttpTransport:
         device_id: str | None = None,
         language: str = "en_US",
         timeout: float = DEFAULT_TIMEOUT,
+        trace_sink: TraceSink | None = None,
     ) -> None:
         if region not in REGION_HOSTS:
             raise ValueError(f"unknown region {region!r}")
@@ -106,6 +109,7 @@ class HttpTransport:
         self._device_id = device_id or generate_device_id()
         self._language = language
         self._timeout = timeout
+        self._trace_sink = trace_sink
 
     @property
     def region(self) -> str:
@@ -167,15 +171,49 @@ class HttpTransport:
         # device endpoints carry the appliance id as their last segment, and these strings
         # end up in log files that are attached to public issues.
         safe = redact_path(path)
+        resource = trace_resource(path)
+        if resource is not None:
+            safe = path.rsplit("/", 1)[0] + "/" + pseudonym(resource)
+        allowed = body_trace_allowed(path)
+        model = None
+        if path == "/v1/product/function/dict/get":
+            request_data = json.loads(body)
+            if isinstance(request_data, dict) and isinstance(request_data.get("model"), str):
+                model = request_data["model"]
+        context = {
+            "exchange_id": uuid.uuid4().hex, "path": safe,
+            "resource_id": resource, "model": model,
+        }
         started = time.monotonic()
+        emit_trace(self._trace_sink, TraceEvent(
+            datetime.now(UTC), "http", "request", "out", **context,
+            data=body.encode() if allowed else None,
+        ))
         try:
             response = await self._client.post(
                 url, content=body.encode(), headers=headers, timeout=self._timeout
             )
         except httpx.HTTPError as err:
+            emit_trace(self._trace_sink, TraceEvent(
+                datetime.now(UTC), "http", "error", "in", **context, elapsed_ms=_ms(started),
+            ))
             _LOGGER.debug("%s failed after %.0f ms: %s", safe, _ms(started), err)
             raise NetworkError(f"request to {safe} failed: {err}") from err
 
+        business_code = None
+        if self._trace_sink is not None:
+            try:
+                trace_data = response.json()
+                code_value = trace_data.get("code") if isinstance(trace_data, dict) else None
+                if isinstance(code_value, (int, str)):
+                    business_code = code_value
+            except (ValueError, json.JSONDecodeError):
+                pass
+        emit_trace(self._trace_sink, TraceEvent(
+            datetime.now(UTC), "http", "response", "in", **context,
+            data=response.content if allowed else None, status_code=response.status_code,
+            business_code=business_code, elapsed_ms=_ms(started),
+        ))
         _LOGGER.debug(
             "%s -> HTTP %s in %.0f ms", safe, response.status_code, _ms(started)
         )

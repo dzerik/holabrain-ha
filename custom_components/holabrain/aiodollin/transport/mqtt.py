@@ -17,7 +17,9 @@ from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
+from ..exceptions import MqttPublishError, NetworkError
 from ..redact import redact_path
+from ..trace import TraceEvent, TraceSink, emit_trace
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +40,22 @@ class MqttFrame:
 FrameCallback = Callable[[MqttFrame], None]
 
 
+class PublishReceipt:
+    """Paho owns completion state, including acknowledgements before publish returns."""
+
+    def __init__(self, info: Any, qos: int) -> None:
+        self._info = info
+        self.mid: int = info.mid
+        self.qos = qos
+
+    def wait(self, timeout: float) -> bool:
+        try:
+            self._info.wait_for_publish(timeout=timeout)
+            return bool(self._info.is_published())
+        except (ValueError, RuntimeError, OSError):
+            return False
+
+
 class MqttClient:
     """A reconnecting AWS IoT MQTT subscriber with mutual-TLS auth."""
 
@@ -52,10 +70,12 @@ class MqttClient:
         on_frame: FrameCallback | None = None,
         on_connect: StateCallback | None = None,
         on_disconnect: StateCallback | None = None,
+        trace_sink: TraceSink | None = None,
     ) -> None:
         import paho.mqtt.client as mqtt
 
         self._on_message = on_message
+        self._trace_sink = trace_sink
         self._on_frame = on_frame
         self._connected = False
         self._on_connect = on_connect
@@ -86,6 +106,32 @@ class MqttClient:
     def connected(self) -> bool:
         """Whether the broker has accepted the current connection."""
         return self._connected
+
+    def publish(
+        self, topic: str, payload: bytes, *, qos: int = 0, retain: bool = False
+    ) -> PublishReceipt:
+        if (
+            not isinstance(topic, str) or not topic or any(char in topic for char in "\0+#")
+            or len(topic.encode("utf-8")) > 1024
+        ):
+            raise ValueError("invalid MQTT publish topic")
+        if not isinstance(payload, bytes) or len(payload) > 65536:
+            raise ValueError("invalid MQTT payload")
+        if type(qos) is not int or qos not in (0, 1, 2) or type(retain) is not bool:
+            raise ValueError("invalid MQTT publish options")
+        if not self.connected:
+            raise NetworkError("MQTT is disconnected")
+        try:
+            info = self._client.publish(topic, payload, qos=qos, retain=retain)
+        except (ValueError, RuntimeError, OSError) as err:
+            raise NetworkError("MQTT publish failed") from err
+        if info.rc != 0:
+            raise MqttPublishError(int(info.rc))
+        emit_trace(self._trace_sink, TraceEvent(
+            datetime.now(UTC), "mqtt", "tx", "out", topic=topic, data=payload,
+            mid=info.mid, qos=qos, retain=retain,
+        ))
+        return PublishReceipt(info, qos)
 
     def connect(self) -> None:
         """Start the background network loop and connect asynchronously."""
@@ -179,6 +225,11 @@ class MqttClient:
     # -- paho callbacks (run on paho's network thread) ---------------------------------
     def _handle_message(self, _client: Any, _userdata: Any, message: Any) -> None:
         received_at = datetime.now(UTC)
+        emit_trace(self._trace_sink, TraceEvent(
+            received_at, "mqtt", "rx", "in", topic=message.topic, data=message.payload,
+            retain=message.retain, qos=getattr(message, "qos", None),
+            mid=getattr(message, "mid", None),
+        ))
         try:
             payload = json.loads(message.payload.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):

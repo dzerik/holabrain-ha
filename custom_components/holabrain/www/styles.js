@@ -21,6 +21,11 @@ export const surfaces = css`
     --hb-bad: var(--error-color, #f44336);
     --hb-muted: var(--secondary-text-color, #727272);
   }
+  *, *::before, *::after { box-sizing: border-box; }
+  summary:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -3px; border-radius: 6px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
 
   .surface {
     background: var(--ha-card-background, var(--card-background-color, #fff));
@@ -32,7 +37,7 @@ export const surfaces = css`
   }
 
   .section {
-    padding: 12px 16px;
+    padding: 16px 20px;
   }
 
   .section + .section {
@@ -40,11 +45,10 @@ export const surfaces = css`
   }
 
   .section-title {
-    margin: 0 0 8px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
     color: var(--hb-muted);
   }
 
@@ -82,6 +86,9 @@ export const surfaces = css`
 
 /** Buttons, chips and form controls used by the interactive rows. */
 export const controls = css`
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--hb-accent, #03a9f4); outline-offset: 3px;
+  }
   button {
     font-family: inherit;
     font-size: 13px;
@@ -97,7 +104,7 @@ export const controls = css`
     align-items: center;
     justify-content: center;
     gap: 6px;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    transition: background-color 140ms, border-color 140ms, color 140ms;
   }
   button:hover:not([disabled]) {
     background: var(--secondary-background-color, #f5f5f5);
@@ -150,5 +157,8 @@ export const controls = css`
     flex-shrink: 0;
     border-radius: 999px;
     padding: 6px 14px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button, select, input, textarea { transition: none !important; }
   }
 `;
