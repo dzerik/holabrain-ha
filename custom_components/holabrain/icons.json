@@ -152,6 +152,9 @@
     "capture_snapshot": {
       "service": "mdi:camera-outline"
     },
+    "inspect_model": {
+      "service": "mdi:chip"
+    },
     "refresh_capabilities": {
       "service": "mdi:refresh"
     },

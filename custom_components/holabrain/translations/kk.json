@@ -87,6 +87,24 @@
           "description": "Жаңартуды осы құрылғы тиесілі тіркелгімен шектеу."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Модель мүмкіндіктерін тексеру",
+      "description": "Таңдалған тіркелгі арқылы модельдің бұлттағы профилін алу.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain тіркелгісі",
+          "description": "Бұлтқа қолмен сұрау жіберетін тіркелгі."
+        },
+        "model": {
+          "name": "Модель",
+          "description": "Модельдің сегіз таңбалы sn8 коды."
+        },
+        "device_type": {
+          "name": "Құрылғы түрі",
+          "description": "Санат коды, мысалы ыдыс жуғыш үшін 0xE1."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +592,18 @@
     "smart_mode_locked": {
       "message": "Smart режимінде құрылғы температураны өзі таңдайды. Алдымен режимді ауыстырыңыз."
     },
-    "token_refresh_failed": { "message": "Есептік жазба токенін жаңарту мүмкін болмады: {error}" }
+    "token_refresh_failed": {
+      "message": "Есептік жазба токенін жаңарту мүмкін болмады: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Бапталған HolaBrain тіркелгісін таңдаңыз."
+    },
+    "debug_entry_not_loaded": {
+      "message": "Таңдалған HolaBrain тіркелгісі жүктелмеген."
+    },
+    "debug_model_query_failed": {
+      "message": "Бұлт модель профилін қайтара алмады (код: {code})."
+    }
   },
   "issues": {
     "unsupported_category": {

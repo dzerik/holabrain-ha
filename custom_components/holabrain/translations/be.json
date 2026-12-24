@@ -87,6 +87,24 @@
           "description": "Абмежаваць абнаўленне ўліковым запісам, якому належыць гэтая прылада."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Праверыць магчымасці мадэлі",
+      "description": "Атрымаць воблачны профіль мадэлі праз выбраны акаўнт.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Акаўнт HolaBrain",
+          "description": "Акаўнт для яўнага запыту ў воблака."
+        },
+        "model": {
+          "name": "Мадэль",
+          "description": "Васьмісімвальны код мадэлі sn8."
+        },
+        "device_type": {
+          "name": "Тып прыбора",
+          "description": "Код катэгорыі, напрыклад 0xE1 для посудамыйкі."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +592,18 @@
     "smart_mode_locked": {
       "message": "У рэжыме Smart прыбор сам выбірае тэмпературу. Спачатку пераключыце рэжым."
     },
-    "token_refresh_failed": { "message": "Не ўдалося абнавіць токен акаўнта: {error}" }
+    "token_refresh_failed": {
+      "message": "Не ўдалося абнавіць токен акаўнта: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Выберыце настроены акаўнт HolaBrain."
+    },
+    "debug_entry_not_loaded": {
+      "message": "Выбраны акаўнт HolaBrain не загружаны."
+    },
+    "debug_model_query_failed": {
+      "message": "Воблака не вярнула профіль мадэлі (код: {code})."
+    }
   },
   "issues": {
     "unsupported_category": {

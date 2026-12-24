@@ -87,6 +87,24 @@
           "description": "Limit the refresh to the account this device belongs to."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Inspect model capabilities",
+      "description": "Read a cloud model profile through the selected account.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "Account used for the explicit cloud request."
+        },
+        "model": {
+          "name": "Model",
+          "description": "Eight-character sn8 model code."
+        },
+        "device_type": {
+          "name": "Appliance type",
+          "description": "Category code such as 0xE1 for a dishwasher."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +592,18 @@
     "smart_mode_locked": {
       "message": "The appliance picks its own temperature in Smart mode. Switch to another mode first."
     },
-    "token_refresh_failed": { "message": "Could not refresh the account token: {error}" }
+    "token_refresh_failed": {
+      "message": "Could not refresh the account token: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Select a configured HolaBrain account."
+    },
+    "debug_entry_not_loaded": {
+      "message": "The selected HolaBrain account is not loaded."
+    },
+    "debug_model_query_failed": {
+      "message": "The cloud could not return this model profile (code: {code})."
+    }
   },
   "issues": {
     "unsupported_category": {

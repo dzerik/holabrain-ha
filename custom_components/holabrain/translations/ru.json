@@ -87,6 +87,24 @@
           "description": "Ограничить обновление аккаунтом, которому принадлежит это устройство."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Проверить возможности модели",
+      "description": "Получить облачный профиль модели через выбранный аккаунт.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Аккаунт HolaBrain",
+          "description": "Аккаунт для явного запроса к облаку."
+        },
+        "model": {
+          "name": "Модель",
+          "description": "Восьмисимвольный код модели sn8."
+        },
+        "device_type": {
+          "name": "Тип прибора",
+          "description": "Код категории, например 0xE1 для посудомойки."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +592,18 @@
     "smart_mode_locked": {
       "message": "В режиме Smart прибор сам выбирает температуру. Сначала переключите режим."
     },
-    "token_refresh_failed": { "message": "Не удалось обновить токен аккаунта: {error}" }
+    "token_refresh_failed": {
+      "message": "Не удалось обновить токен аккаунта: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Выберите настроенный аккаунт HolaBrain."
+    },
+    "debug_entry_not_loaded": {
+      "message": "Выбранный аккаунт HolaBrain не загружен."
+    },
+    "debug_model_query_failed": {
+      "message": "Облако не вернуло профиль модели (код: {code})."
+    }
   },
   "issues": {
     "unsupported_category": {

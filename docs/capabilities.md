@@ -63,6 +63,19 @@ narrowed; meanwhile the entity can be disabled on the device page.
 back to the cached profile precisely so gated entities survive. If it happens, that is a bug
 worth reporting with debug logs.
 
+## Inspect a model through Home Assistant
+
+Run **HolaBrain: Inspect model capabilities** in Developer Tools → Actions. Select a
+loaded account, enter the eight-character `sn8` and the category code (`0xE1` for a
+dishwasher). The response contains the normalized model code, query time, and the cloud
+profile's feature flags, programme table and parameters.
+
+The model need not belong to an appliance in your account. This action reads the model
+dictionary without replacing the profiles or entities of attached appliances. It makes
+an explicit account request in either cooperative or exclusive mode and requires an
+administrator. A catalogue flag is evidence of advertised support; physical support
+still needs confirmation on that model's firmware.
+
 ## Related
 
 - [entities.md](entities.md) — what each category can expose in the first place

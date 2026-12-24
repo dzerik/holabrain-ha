@@ -23,50 +23,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
+from .redaction import TO_REDACT
 from .registry import get_category
 
 if TYPE_CHECKING:
     from . import HolabrainConfigEntry
     from .coordinator import HolabrainCoordinator
-
-# Config-entry keys plus every credential-ish key seen in cloud payloads. The set is
-# matched by key name at any depth, so a field this integration does not model yet is
-# still redacted as long as it is named recognisably.
-TO_REDACT = {
-    "access_token",
-    "accessToken",
-    "account",
-    "address",
-    "applianceCode",
-    "barcode",
-    "bssid",
-    "certificatePem",
-    "deviceId",
-    "device_id",
-    "email",
-    "gatewayId",
-    "ip",
-    "latitude",
-    "longitude",
-    "mac",
-    "macAddress",
-    "mobile",
-    "password",
-    "phone",
-    "privateKey",
-    "refreshToken",
-    "serialNumber",
-    "session",
-    "sn",
-    "ssid",
-    "thingCode",
-    "token",
-    "uid",
-    "userId",
-    "wifi_password",
-    "wifiName",
-}
-
 
 def _pseudonym(thing_code: str) -> str:
     """Stable, non-reversible stand-in for an appliance id.

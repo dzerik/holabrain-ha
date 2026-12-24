@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Inspect a model's cloud capability dictionary through an administrator action without
+  attaching a device or replacing the capabilities of an existing appliance.
 - Renew the MQTT certificate in exclusive mode after checking the new broker connection
   and subscriptions. Account diagnostics show certificate expiry, retry timing and
   cooperative-mode deferral. Preserve status received by the replacement while

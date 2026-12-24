@@ -87,6 +87,24 @@
           "description": "Yangilashni ushbu qurilma tegishli bo'lgan hisob bilan cheklash."
         }
       }
+    },
+    "inspect_model": {
+      "name": "Model imkoniyatlarini tekshirish",
+      "description": "Tanlangan hisob orqali modelning bulutdagi profilini olish.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "Bulutga qo‘lda so‘rov yuboriladigan hisob."
+        },
+        "model": {
+          "name": "Model",
+          "description": "Modelning sakkiz belgili sn8 kodi."
+        },
+        "device_type": {
+          "name": "Qurilma turi",
+          "description": "Tur kodi, masalan idish yuvish mashinasi uchun 0xE1."
+        }
+      }
     }
   },
   "config": {
@@ -574,7 +592,18 @@
     "smart_mode_locked": {
       "message": "Smart rejimida qurilma haroratni o'zi tanlaydi. Avval rejimni almashtiring."
     },
-    "token_refresh_failed": { "message": "Hisob tokenini yangilab bo'lmadi: {error}" }
+    "token_refresh_failed": {
+      "message": "Hisob tokenini yangilab bo'lmadi: {error}"
+    },
+    "debug_entry_not_found": {
+      "message": "Sozlangan HolaBrain hisobini tanlang."
+    },
+    "debug_entry_not_loaded": {
+      "message": "Tanlangan HolaBrain hisobi yuklanmagan."
+    },
+    "debug_model_query_failed": {
+      "message": "Bulut model profilini qaytara olmadi (kod: {code})."
+    }
   },
   "issues": {
     "unsupported_category": {

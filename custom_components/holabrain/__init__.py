@@ -25,6 +25,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import HolabrainCoordinator, async_cleanup_entry_storage
+from .debug_services import async_setup_debug_services
 from .http_client import async_create_http_client
 from .panel import (
     async_register_panel,
@@ -80,6 +81,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     with an explanation instead of "action not found".
     """
     async_setup_services(hass)
+    async_setup_debug_services(hass)
     return True
 
 
