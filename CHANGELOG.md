@@ -9,11 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Renew the MQTT certificate in exclusive mode after checking the new broker connection
+  and subscriptions. Account diagnostics show certificate expiry, retry timing and
+  cooperative-mode deferral. Preserve status received by the replacement while
+  subscriptions are being confirmed, including when both clients are connected. Reject
+  certificates outside their validity interval during initial setup as well as renewal.
+  Keep confirmed MQTT receipt history when a newer HTTP snapshot supplies the live values.
+
+- Capture two cached appliance states with `holabrain.capture_snapshot` and compare
+  their status fields in Home Assistant diagnostics without contacting the cloud.
+- Show the actual MQTT connection state, when each appliance last reported status,
+  and the source of its cached status and online flag in diagnostics and snapshots.
+- Preserve newer MQTT status and availability updates that arrive during an HTTP poll,
+  together with fields provided by the HTTP response.
 - `scripts/fetch_lua_codecs.py` — a reverse-engineering utility (not part of the integration
   runtime) that downloads standard msmart per-model `.lua` protocol codecs from the public
   MSmartHome cloud, with interactive login and an `--all` catalogue sweep. Kept as a protocol
   reference for the binary/transparent path; the integration itself uses the flat-JSON plugin
   dialect and needs no codec.
+
+### Fixed
+
+- Use Home Assistant's built-in cryptography dependency without redeclaring it in the
+  integration manifest, keeping validation compatible with current hassfest.
+- Keep newer status fields, availability and confirmed commands when older MQTT frames
+  arrive late or an HTTP poll finishes reading other appliances.
+- Remove retired MQTT subscriptions on both connections during renewal. Only traffic from
+  current appliances suppresses recovery polling. A skipped cooperative poll leaves the
+  account idle when the next heartbeat arrives.
+- Preserve running cycles and availability when the replacement broker connection
+  receives an older retained message. During a healthy handoff the replay can fill
+  missing fields and its receipt remains visible in diagnostics.
+- Stop automatic polling, consumption requests and their sign-in retries when switching
+  to cooperative mode. Manual refresh remains available.
+- Distinguish boolean and numeric status values in snapshot comparisons. Recognize online
+  flags with mixed case or surrounding whitespace and treat unrecognized strings as unknown.
 
 ## [0.19.0] - 2026-09-09
 

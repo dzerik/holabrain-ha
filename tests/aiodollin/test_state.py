@@ -4,7 +4,9 @@ Push frames are partial and oddly shaped; these tests pin the merge semantics th
 coordinator relies on, including the identity optimization and immutability.
 """
 
-from custom_components.holabrain.aiodollin.dto.state import DeviceState
+import pytest
+
+from custom_components.holabrain.aiodollin.dto.state import DeviceState, parse_online
 
 
 def test_from_query_flat_body():
@@ -54,3 +56,14 @@ def test_apply_push_does_not_mutate_original():
 def test_online_string_zero_is_offline():
     state = DeviceState.from_query("t1", {"power": "1", "online": "0"})
     assert state.online is False
+
+
+@pytest.mark.parametrize(
+    ("flag", "expected"),
+    [
+        (" FALSE ", False), ("TrUe", True), (" 0", False), ("1 ", True),
+        ("unknown", None), ("", None), (0, False), (1, True), (False, False),
+    ],
+)
+def test_parse_recognized_online_flags(flag, expected):
+    assert parse_online(flag) is expected

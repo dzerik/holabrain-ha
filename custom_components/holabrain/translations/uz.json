@@ -1,5 +1,23 @@
 {
   "services": {
+    "capture_snapshot": {
+      "name": "Diagnostika suratini saqlash",
+      "description": "Qurilmaning Home Assistant keshidagi joriy holatini diagnostikada taqqoslash uchun saqlaydi.",
+      "fields": {
+        "device_id": {
+          "name": "Qurilma",
+          "description": "Holati saqlanadigan qurilma."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "a yoki b slotini tanlang. Qayta saqlash tanlangan slotdagi suratni almashtiradi."
+        },
+        "label": {
+          "name": "Izoh",
+          "description": "Koʻpi bilan 80 belgidan iborat ixtiyoriy izoh."
+        }
+      }
+    },
     "refresh_capabilities": {
       "name": "Imkoniyatlarni yangilash",
       "description": "Har bir jihoz nima qila olishini qayta aniqlaydi va javob o'zgargan bo'lsa, obyektlarni qayta quradi. Imkoniyatlar keshlanadi va avtomatik yangilanadi; jihozda funksiyani yoqqandan keyin yoki obyektlar yo'q bo'lsa, qo'lda chaqiring.",
@@ -499,6 +517,12 @@
     }
   },
   "exceptions": {
+    "snapshot_device_not_found": {
+      "message": "Tanlangan qurilma hisobdagi qurilmalar roʻyxatida endi yoʻq."
+    },
+    "ambiguous_device_account": {
+      "message": "Tanlangan qurilma bir nechta yuklangan HolaBrain hisobiga bogʻlangan."
+    },
     "door_open": {
       "message": "Eshik ochiq bo‘lganda idish yuvish mashinasi ishga tushmaydi."
     },

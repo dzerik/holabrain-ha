@@ -1,5 +1,23 @@
 {
   "services": {
+    "capture_snapshot": {
+      "name": "Capture diagnostic snapshot",
+      "description": "Save the appliance state currently cached in Home Assistant for comparison in diagnostics.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The appliance to capture."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "Choose a or b. Capturing again replaces the selected slot."
+        },
+        "label": {
+          "name": "Label",
+          "description": "An optional label of up to 80 characters."
+        }
+      }
+    },
     "refresh_capabilities": {
       "name": "Refresh capabilities",
       "description": "Re-reads what each appliance supports and rebuilds its entities if the answer changed. Capabilities are cached and revalidated automatically; use this after enabling a feature on the appliance or if entities are missing.",
@@ -499,6 +517,12 @@
     }
   },
   "exceptions": {
+    "snapshot_device_not_found": {
+      "message": "The selected appliance is no longer in the account inventory."
+    },
+    "ambiguous_device_account": {
+      "message": "The selected device is linked to more than one loaded HolaBrain account."
+    },
     "door_open": {
       "message": "The dishwasher will not start while the door is open."
     },

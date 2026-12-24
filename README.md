@@ -436,8 +436,8 @@ What the integration does about it:
 
 - **It does not need the account while things are quiet.** Status arrives over a
   certificate-authenticated push channel that is independent of the account session; while
-  push is delivering, the periodic poll is skipped entirely. Monitoring never signs the app
-  out.
+  push is delivering, the periodic status poll is skipped. Cooperative mode defers certificate
+  renewal until you reload the entry. Exclusive mode uses the account to renew automatically.
 - **It reuses its session**, so restarting Home Assistant does not log you out of the app.
 - **It does not fight for the session.** If the app takes it over, the integration reclaims it
   once and then backs off — one minute, five, fifteen — instead of stealing it back on every

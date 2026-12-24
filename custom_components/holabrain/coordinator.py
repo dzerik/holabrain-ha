@@ -27,14 +27,16 @@ set is rebuilt.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import os
 import time
-from collections.abc import Iterable
-from dataclasses import fields, replace
+from collections.abc import Callable, Coroutine, Iterable
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
-from typing import Any
+from ssl import SSLContext
+from typing import Any, Literal, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -53,6 +55,7 @@ from homeassistant.util import dt as dt_util
 from .aiodollin import (
     AuthError,
     CapabilityProfile,
+    Certificate,
     Device,
     DeviceState,
     DollinClient,
@@ -63,7 +66,9 @@ from .aiodollin import (
 )
 from .aiodollin.api.catalog import DeviceCatalog
 from .aiodollin.api.statistics import PERIOD_MONTH, PERIOD_YEAR, ConsumptionReport
-from .aiodollin.transport.mqtt import MqttClient
+from .aiodollin.const import MQTT_CHANNELS
+from .aiodollin.dto.state import parse_online, push_fields
+from .aiodollin.transport.mqtt import MqttClient, MqttFrame
 from .aiodollin.transport.ssl import build_client_ssl_context
 from .conditions import resolve_state
 from .const import (
@@ -74,7 +79,78 @@ from .const import (
     MODE_COOPERATIVE,
     MODE_EXCLUSIVE,
 )
+from .freshness import FrameReceipt, Freshness, OnlineSource, PushChannel, StateSource
+from .push import GapFrame, PushCertificate
 from .registry import CATEGORIES, METERED_CATEGORIES, get_category
+from .snapshots import SnapshotStore
+
+_PUSH_METADATA = frozenset(
+    {"_raw", "_value", "hbt", "metadata", "retain", "timestamp", "ts", "will"}
+)
+
+
+@dataclass(slots=True)
+class _OrderedState:
+    """A full HTTP base plus the deltas accepted for each field since that read."""
+
+    state: DeviceState
+    received_at: datetime
+    online_source: OnlineSource
+    online_at: datetime
+    state_source: StateSource = "http"
+    field_times: dict[str, datetime] = field(default_factory=dict)
+    state_at: datetime = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.state_at = self.received_at
+
+    def apply_delta(
+        self,
+        attributes: dict[str, Any],
+        online: bool | None,
+        at: datetime,
+        source: Literal["mqtt", "optimistic"],
+        *,
+        latest_source: bool,
+        fill_missing: bool,
+    ) -> None:
+        # HTTP replaces the entire state, including fields omitted from the response.
+        if at < self.received_at:
+            return
+        if fill_missing:
+            # A retained replay received during overlap can complete a partial map.
+            # The broker does not say when it originally stored those values.
+            attributes = {
+                key: value for key, value in attributes.items() if key not in self.state.attributes
+            }
+            online = None
+        accepted = {
+            key: value for key, value in attributes.items()
+            if key != "online" and at >= self.field_times.get(key, self.received_at)
+        }
+        self.field_times.update(dict.fromkeys(accepted, at))
+        if online is not None and at >= self.online_at:
+            self.online_source = source
+            self.online_at = at
+            if "online" in attributes:
+                accepted["online"] = attributes["online"]
+        else:
+            online = None
+        has_status = bool(accepted.keys() - {"online"})
+        if latest_source and at >= self.state_at and (
+            has_status or (online is not None and source == "optimistic")
+        ):
+            self.state_source = source
+            self.state_at = at
+        self.state = self.state.apply_push_fields(accepted, online)
+
+    def record_sources(self, freshness: Freshness) -> None:
+        freshness.apply_state(
+            self.state.thing_code,
+            state_source=self.state_source,
+            online_source=self.online_source,
+            online_at=self.online_at,
+        )
 
 
 class _SnapshotContext:
@@ -163,7 +239,17 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
+        self.snapshots = SnapshotStore()
+        self.freshness = Freshness()
+        self._published: dict[str, _OrderedState] = {}
+        self._exclusive_tasks: set[asyncio.Task[Any]] = set()
+        self._active_polls: dict[object, dict[str, _OrderedState]] = {}
         self._mqtt: MqttClient | None = None
+        self._mqtt_generation: object | None = None
+        self._push_connected = False
+        self._connection_receipts: dict[str, datetime] = {}
+        self._closed = False
+        self.push_certificate = PushCertificate(self)
         self._store: Store[dict[str, Any]] = Store(
             hass,
             CAPABILITY_STORAGE_VERSION,
@@ -171,7 +257,6 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         )
         self._gating_tokens: frozenset[str] = _gating_tokens()
         self._unsub_revalidate: Any = None
-        self._last_push: datetime | None = None
         self._setup_done = False
         self._failed_polls = 0
         self._unsupported: set[str] = set()
@@ -194,12 +279,13 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     @property
     def push_connected(self) -> bool:
         """Whether a push connection is currently established."""
-        return self._mqtt is not None
+        return self._push_connected
 
     @property
     def last_push(self) -> datetime | None:
         """When the push channel last delivered anything (heartbeats included)."""
-        return self._last_push
+        frame = self.freshness.last_frame
+        return frame.received_at if frame is not None else None
 
     def machine_state(self, thing_code: str) -> str | None:
         """The category's state-machine state for a device, or ``None`` if undecidable.
@@ -257,7 +343,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self._async_prune_registry()
         self._async_report_unsupported()
         await self._async_load_capabilities()
-        await self._async_start_push()
+        await self.push_certificate.async_start()
         self._unsub_revalidate = async_track_time_interval(
             self.hass, self._async_revalidate, CAPABILITY_REVALIDATE_INTERVAL
         )
@@ -284,15 +370,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         added = set(latest) - set(self.devices)
         removed = set(self.devices) - set(latest)
         self.devices = latest
-        if added:
-            await self._async_load_capabilities()
-            _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
+        self.push_certificate.inventory_changed()
+        # Reconcile removals before any capability read can be cancelled.
         if removed:
             _LOGGER.info("%s appliance(s) are no longer bound to the account", len(removed))
             self._async_forget_devices(removed)
-        if added and self._mqtt is not None:
-            for thing_code in added:
-                self._mqtt.subscribe(self._client.push_topics(thing_code))
+        if added:
+            await self._async_load_capabilities()
+            _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
         self._async_report_unsupported()
         # Platforms build their entities from this inventory, so they have to be told the
         # moment it changes rather than waiting for the next status snapshot.
@@ -301,9 +386,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
 
     def _push_is_healthy(self) -> bool:
         """True while the push channel is delivering, so polling would add nothing."""
-        if self._mqtt is None or self._last_push is None or not self.data:
+        if not self.push_connected or not self._connection_receipts or not self.data:
             return False
-        return dt_util.utcnow() - self._last_push < PUSH_SILENCE_LIMIT
+        return dt_util.utcnow() - max(self._connection_receipts.values()) < PUSH_SILENCE_LIMIT
 
     @property
     def catalog(self) -> DeviceCatalog:
@@ -314,18 +399,29 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """The last consumption report fetched for a device, if any."""
         return self._consumption.get((thing_code, period))
 
-    @callback
-    def _async_fetch_consumption_once(self) -> None:
-        """Take the consumption figures the first time the account answers at all.
+    def _start_exclusive_task[T](self, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+        """Keep automatic account work cancellable, including retries inside the client."""
+        task = self.hass.async_create_task(work, eager_start=False)
+        self._exclusive_tasks.add(task)
+        task.add_done_callback(self._exclusive_tasks.discard)
+        return task
 
-        Scheduled rather than awaited: a slow statistics reply must not hold up the status
-        the platforms are waiting for. Both modes allow this one fetch — starting the
-        integration is the user asking for its data.
-        """
-        if not self._consumption_pending:
+    def _cancel_exclusive_tasks(self) -> tuple[asyncio.Task[Any], ...]:
+        tasks = tuple(self._exclusive_tasks)
+        for task in tasks:
+            task.cancel()
+        return tasks
+
+    @callback
+    def _async_fetch_consumption_once(self, *, setup: bool = False) -> None:
+        """Fetch pending reports during user-initiated setup or exclusive monitoring."""
+        if not self._consumption_pending or (not setup and self.mode != MODE_EXCLUSIVE):
             return
         self._consumption_pending = False
-        self.hass.async_create_task(self.async_fetch_consumption())
+        if setup:
+            self.hass.async_create_task(self.async_fetch_consumption())
+        else:
+            self._start_exclusive_task(self.async_fetch_consumption())
 
     async def async_fetch_consumption(self) -> None:
         """Refresh the consumption reports for every metering appliance.
@@ -373,6 +469,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.hass.config_entries.async_update_entry(
             self.config_entry, options={**self.config_entry.options, CONF_MODE: mode}
         )
+        # Cancel before yielding, so an in-flight response cannot start a login or retry.
+        cancelled = self._cancel_exclusive_tasks() if mode == MODE_COOPERATIVE else ()
+        await self.push_certificate.async_mode_changed()
+        if cancelled:
+            await asyncio.gather(*cancelled, return_exceptions=True)
         if mode == MODE_EXCLUSIVE:
             # Taking over means answering for the data straight away rather than waiting
             # for the next tick to notice the mode changed.
@@ -450,6 +551,15 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         explicit = self._explicit_refresh
         self._explicit_refresh = False
+        setup = self.data is None
+        if not explicit:
+            # With nothing cached yet the poll always runs, whatever the mode: setting the
+            # integration up is itself the user asking for its data, and refusing here
+            # would leave every entity unknown with no way to find out why.
+            if not setup and self.mode == MODE_COOPERATIVE:
+                return dict(self.data)
+            if self._push_is_healthy() and not self._snapshot_due:
+                return dict(self.data)
         self._consumption: dict[tuple[str, str], ConsumptionReport] = {}
         # What the ecosystem calls each appliance type. Only ever used to describe an
         # appliance to a human, so an empty catalogue degrades to the raw type code.
@@ -458,27 +568,71 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         # profile reloads the entry, and a fetch done during the discarded setup would be
         # lost with the coordinator that made it.
         self._consumption_pending = True
-        if not explicit:
-            # With nothing cached yet the poll always runs, whatever the mode: setting the
-            # integration up is itself the user asking for its data, and refusing here
-            # would leave every entity unknown with no way to find out why.
-            if self.data and self.mode == MODE_COOPERATIVE:
-                return dict(self.data)
-            if self._push_is_healthy() and not self._snapshot_due:
-                return dict(self.data)
         # One snapshot settles every pending trigger; clear it before the request so a
         # failure does not leave the flag latched into a poll on every tick.
         self._snapshot_due = False
 
-        await self._async_maybe_extend_token(explicit)
+        poll_id = object()
+        polled: dict[str, _OrderedState] = {}
+        self._active_polls[poll_id] = polled
+        try:
+            read = self._async_poll_devices(polled, explicit=explicit)
+            if explicit or setup:  # Setup and user refresh authorize their own I/O.
+                errors = await read
+            else:
+                task = self._start_exclusive_task(read)
+                try:
+                    errors = await task
+                except asyncio.CancelledError:
+                    if self._closed or asyncio.current_task().cancelling():
+                        raise
+                    # A mode switch stopped the background poll. Publish completed reads.
+                    if not polled:
+                        return dict(self.data)
+                    errors = 0
+        finally:
+            del self._active_polls[poll_id]
 
-        states: dict[str, DeviceState] = dict(self.data or {})
-        # Drop states of appliances that left the account so stale values cannot linger.
-        states = {code: state for code, state in states.items() if code in self.devices}
+        # Keep any push updates received for unpolled appliances while HTTP was in flight.
+        states = {code: state for code, state in (self.data or {}).items() if code in self.devices}
+        polled = {code: result for code, result in polled.items() if code in self.devices}
+        states.update({code: result.state for code, result in polled.items()})
+        if errors and errors >= len(self.devices):
+            self._failed_polls += 1
+            # A single failed cycle is normal: the cloud answers one query with an error
+            # several times a day. Reporting that as a failed update would flicker every
+            # entity to unavailable for a minute. A cloud that is *gone*, on the other hand,
+            # must be visible — keeping hours-old values while pretending everything is fine
+            # is how an automation ends up acting on a state from last night.
+            if self._failed_polls > POLL_FAILURE_GRACE or not states:
+                raise UpdateFailed(
+                    f"the cloud could not be reached for any appliance "
+                    f"({self._failed_polls} cycle(s) in a row)"
+                )
+            _LOGGER.debug(
+                "poll cycle %s of %s failed for every appliance; keeping the last known "
+                "state for now",
+                self._failed_polls,
+                POLL_FAILURE_GRACE,
+            )
+        else:
+            self._failed_polls = 0
+            self._async_fetch_consumption_once(setup=setup)
+        for code, result in polled.items():
+            self._published[code] = result
+            result.record_sources(self.freshness)
+        self._absorb_status_fields(states)
+        return states
+
+    async def _async_poll_devices(
+        self, polled: dict[str, _OrderedState], *, explicit: bool
+    ) -> int:
+        """Read each appliance, allowing MQTT deltas into completed device reads."""
+        await self._async_maybe_extend_token(explicit)
         errors = 0
-        for thing_code in self.devices:
+        for thing_code in tuple(self.devices):
             try:
-                states[thing_code] = await self._client.devices.async_get_state(thing_code)
+                state = await self._client.devices.async_get_state(thing_code)
             except SessionTakeoverError as err:
                 # The vendor app holds the account's single session. Nothing is wrong with
                 # the credentials and there is nothing for the user to do, so this must not
@@ -512,30 +666,17 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             except DollinError as err:
                 errors += 1
                 _LOGGER.debug("poll failed for %s: %s", thing_code, err)
-
-        if errors and errors >= len(self.devices):
-            self._failed_polls += 1
-            # A single failed cycle is normal: the cloud answers one query with an error
-            # several times a day. Reporting that as a failed update would flicker every
-            # entity to unavailable for a minute. A cloud that is *gone*, on the other hand,
-            # must be visible — keeping hours-old values while pretending everything is fine
-            # is how an automation ends up acting on a state from last night.
-            if self._failed_polls > POLL_FAILURE_GRACE or not states:
-                raise UpdateFailed(
-                    f"the cloud could not be reached for any appliance "
-                    f"({self._failed_polls} cycle(s) in a row)"
-                )
-            _LOGGER.debug(
-                "poll cycle %s of %s failed for every appliance; keeping the last known "
-                "state for now",
-                self._failed_polls,
-                POLL_FAILURE_GRACE,
-            )
-        else:
-            self._failed_polls = 0
-            self._async_fetch_consumption_once()
-        self._absorb_status_fields(states)
-        return states
+            else:
+                if thing_code not in self.devices:
+                    continue
+                received_at = dt_util.utcnow()
+                online = parse_online(state.attributes.get("online"))
+                source = "http_default" if online is None else "http"
+                polled[thing_code] = _OrderedState(state, received_at, source, received_at)
+                self.freshness.record_poll(thing_code, received_at, online)
+                if handoff := self.push_certificate.handoff:
+                    handoff.observe(thing_code, received_at, None, online=online is not None)
+        return errors
 
     @callback
     def _async_report_unsupported(self) -> None:
@@ -613,6 +754,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         registry = dr.async_get(self.hass)
         for thing_code in thing_codes:
+            self.snapshots.forget(thing_code)
+            self.freshness.forget(thing_code)
+            self._published.pop(thing_code, None)
+            self._connection_receipts.pop(thing_code, None)
+            if handoff := self.push_certificate.handoff:
+                handoff.forget(thing_code)
+            for polled in self._active_polls.values():
+                polled.pop(thing_code, None)
             device = registry.async_get_device(identifiers={(DOMAIN, thing_code)})
             if device is None:
                 continue
@@ -626,12 +775,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     ) -> None:
         """Send a control instruction and optimistically reflect it locally."""
         await self._client.devices.async_send_instruction(thing_code, instruction)
-        current = (self.data or {}).get(thing_code)
-        # Structured payloads (e.g. a cook programme's step list) are not status attributes,
-        # so they are never folded into the local state — the next update reports the result.
-        if current is not None and all(isinstance(v, str) for v in instruction.values()):
-            patched = current.apply_push(dict(instruction))
-            self.async_set_updated_data({**self.data, thing_code: patched})
+        # Structured payloads (e.g. a cook programme's step list) are not status attributes.
+        if thing_code in self.devices and all(isinstance(v, str) for v in instruction.values()):
+            attributes, online = push_fields(instruction)
+            if attributes or online is not None:
+                now = dt_util.utcnow()
+                if handoff := self.push_certificate.handoff:
+                    handoff.observe(thing_code, now, attributes, online=online is not None)
+                self._apply_delta(thing_code, now, attributes, online, "optimistic")
 
     # -- staged (draft) values ---------------------------------------------------------
     def draft(self, thing_code: str) -> dict[str, str]:
@@ -796,66 +947,205 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         await self._store.async_save(self._cache_snapshot())
 
     # -- push (MQTT) -------------------------------------------------------------------
-    async def _async_start_push(self) -> None:
+    def _prepare_push_tls(self, certificate: Certificate, alternate: bool) -> SSLContext:
+        """Write only the candidate's credential slot. Called in an executor."""
+        cert_path, key_path = cert_file_paths(self.hass, self._entry.entry_id, alternate)
+        _write_private(key_path, certificate.private_key)
+        _write_private(cert_path, certificate.certificate_pem)
+        return build_client_ssl_context(cert_path, key_path)
+
+    def _retire_push(self, client: MqttClient | None, alternate: bool) -> None:
         try:
-            certificate = await self._client.certificates.async_create()
-            cert_path, key_path = await self.hass.async_add_executor_job(
-                self._write_cert_files, certificate.private_key, certificate.certificate_pem
-            )
-            ssl_context = await self.hass.async_add_executor_job(
-                build_client_ssl_context, cert_path, key_path
-            )
-            self._mqtt = MqttClient(
-                endpoint=certificate.endpoint,
-                port=certificate.port,
-                client_id=f"holabrain-{self._entry.entry_id[:12]}",
-                ssl_context=ssl_context,
-                on_message=self._on_push_threadsafe,
-            )
-            self._mqtt.connect()
-            for thing_code in self.devices:
-                self._mqtt.subscribe(self._client.push_topics(thing_code))
-        except (DollinError, OSError) as err:
-            # Push is an optimization; fall back to polling if it cannot be established.
-            _LOGGER.warning("cloud push unavailable, using polling only: %s", err)
-            self._mqtt = None
+            if client is not None:
+                client.disconnect()
+        except Exception as err:
+            # A failed goodbye must not invalidate an already completed handoff.
+            _LOGGER.warning("Could not close the retired MQTT connection (%s)", type(err).__name__)
+        finally:
+            _remove_files(cert_file_paths(self.hass, self._entry.entry_id, alternate))
 
-    def _write_cert_files(self, key_pem: str, cert_pem: str) -> tuple[str, str]:
-        """Write the push client certificate to disk. Runs in an executor.
+    def _make_push_client(
+        self,
+        *,
+        endpoint: str,
+        port: int,
+        client_id: str,
+        ssl_context: SSLContext,
+        generation: object,
+    ) -> MqttClient:
+        """Build a client whose events are scoped to a single connection generation."""
 
-        The private key is written with owner-only permissions and never through a plain
-        ``open()``: the default mode would leave it world-readable, and anything that can
-        read it can impersonate this installation on the push channel for as long as the
-        certificate is valid.
-        """
-        cert_path, key_path = cert_file_paths(self.hass, self._entry.entry_id)
-        _write_private(key_path, key_pem)
-        _write_private(cert_path, cert_pem)
-        return cert_path, key_path
+        def enqueue(handler: Callable[..., None], *args: Any) -> None:
+            # A queued event can outlive the connection that produced it.
+            active = self._mqtt_generation
+            if self._closed or (active is not None and generation is not active):
+                return
+            self.hass.loop.call_soon_threadsafe(
+                self._dispatch_push_event, generation, handler, *args
+            )
 
-    def _on_push_threadsafe(self, topic: str, payload: dict[str, Any]) -> None:
-        # Runs on paho's network thread — hop back onto the event loop.
-        self.hass.loop.call_soon_threadsafe(self._handle_push, topic, payload)
+        def receive(frame: MqttFrame) -> None:
+            handoff = self.push_certificate.handoff
+            if (
+                handoff is not None
+                and generation is handoff.generation
+                and generation is not self._mqtt_generation
+            ):
+                if self._closed:
+                    return
+                code, receipt, fields, online = self._decode_push(frame)
+                if code not in self.devices or (not fields and online is None):
+                    return
+                delta = GapFrame(code, receipt, fields, online)
+                if frame.retain and handoff.incumbent is not None and handoff.incumbent.connected:
+                    # Freeze the published field set now. A disconnect or pending HTTP
+                    # read omitting a known field cannot turn this replay into a live update.
+                    baseline = self._published.get(code)
+                    if baseline is not None:
+                        known = baseline.state.attributes
+                        delta.fill_missing = True
+                        delta.fields = {
+                            key: value for key, value in fields.items()
+                            if key != "online" and key not in known
+                        }
+                        delta.online = None
+                if not handoff.buffer(delta):
+                    # Sealing and activation run together on HA's loop. A concurrent
+                    # frame is safe to dispatch once that loop checks the new token.
+                    self.hass.loop.call_soon_threadsafe(
+                        self._dispatch_push_event, generation, self._recover_push, [delta]
+                    )
+                return
+            enqueue(self._handle_push, frame)
+
+        return MqttClient(
+            endpoint=endpoint,
+            port=port,
+            client_id=client_id,
+            ssl_context=ssl_context,
+            on_frame=receive,
+            on_connect=lambda reason: enqueue(self._set_push_connected, reason == 0),
+            on_disconnect=lambda _reason: enqueue(self._set_push_connected, False),
+        )
 
     @callback
-    def _handle_push(self, topic: str, payload: dict[str, Any]) -> None:
-        # Any frame — including a heartbeat for another device — proves the channel is live.
-        self._last_push = dt_util.utcnow()
-        thing_code = _thing_code_from_topic(topic)
-        if thing_code is None or not self.data:
-            return
-        current = self.data.get(thing_code)
-        if current is None:
-            return
-        updated = current.apply_push(payload)
-        if updated is not current:
-            self._absorb_status_fields({thing_code: updated})
-            self.async_set_updated_data({**self.data, thing_code: updated})
-            self._note_snapshot_trigger(thing_code, current, updated)
-        # The start-up consumption fetch hangs off "the account answered at least once",
-        # and push counts. Without this a first poll that lost the session would leave the
-        # figures blank for ever in cooperative mode, which never schedules another poll.
-        self._async_fetch_consumption_once()
+    def _activate_push(
+        self, mqtt: MqttClient | None, generation: object | None
+    ) -> MqttClient | None:
+        """Change the active client on HA's loop and return the displaced client."""
+        previous, self._mqtt = self._mqtt, mqtt
+        self._mqtt_generation = generation
+        self._push_connected = mqtt is not None and mqtt.connected
+        self._connection_receipts.clear()
+        return previous
+
+    @callback
+    def _dispatch_push_event(
+        self, generation: object, handler: Callable[..., None], *args: Any
+    ) -> None:
+        # Recheck on the loop: a queued callback may outlive its connection.
+        if not self._closed and generation is self._mqtt_generation:
+            handler(*args)
+
+    @callback
+    def _set_push_connected(self, connected: bool) -> None:
+        self._push_connected = connected
+        if not connected:
+            self._connection_receipts.clear()
+
+    @callback
+    def _handle_push(self, frame: MqttFrame) -> None:
+        code, receipt, fields, online = self._decode_push(frame)
+        self.freshness.record_link(receipt)
+        if handoff := self.push_certificate.handoff:
+            handoff.observe(code, receipt.received_at, fields, online=online is not None, mqtt=True)
+        if code in self.devices:
+            self._record_connection_receipt(code, receipt)
+            self.freshness.record_push(
+                code, receipt, status=bool(fields.keys() - {"online"}), online=online
+            )
+            self._apply_delta(code, receipt.received_at, fields, online, "mqtt")
+
+    def _decode_push(
+        self, frame: MqttFrame
+    ) -> tuple[str | None, FrameReceipt, dict[str, Any], bool | None]:
+        code, channel = _push_address(frame.topic, self._client.region)
+        receipt = FrameReceipt(channel, frame.retain, frame.received_at)
+        if code is None:
+            return None, receipt, {}, None
+        payload = {key: value for key, value in frame.payload.items() if key not in _PUSH_METADATA}
+        for group in ("status", "onlineChange"):
+            if not isinstance(payload.get(group), dict):
+                payload.pop(group, None)
+        fields, online = push_fields(payload)
+        if channel == "dev":
+            fields = {key: value for key, value in fields.items() if key not in _PUSH_METADATA}
+        else:
+            fields = {"online": fields["online"]} if "online" in fields else {}
+        return code, receipt, fields, online
+
+    def _recover_push(self, frames: list[GapFrame]) -> None:
+        for frame in frames:
+            if frame.code not in self.devices:
+                continue
+            if frame.latest_link:
+                self.freshness.record_link(frame.receipt)
+            self._record_connection_receipt(frame.code, frame.receipt)
+            self.freshness.record_push(
+                frame.code,
+                frame.receipt,
+                status=frame.reported_status,
+                online=frame.reported_online,
+            )
+            if frame.fields or frame.online is not None:
+                self._apply_delta(
+                    frame.code,
+                    frame.receipt.received_at,
+                    frame.fields,
+                    frame.online,
+                    "mqtt",
+                    latest_source=frame.latest_source,
+                    fill_missing=frame.fill_missing,
+                )
+
+    def _record_connection_receipt(self, code: str, receipt: FrameReceipt) -> None:
+        at = receipt.received_at
+        self._connection_receipts[code] = max(at, self._connection_receipts.get(code, at))
+
+    def _apply_delta(
+        self,
+        thing_code: str,
+        at: datetime,
+        fields: dict[str, Any],
+        online: bool | None,
+        source: Literal["mqtt", "optimistic"],
+        *,
+        latest_source: bool = True,
+        fill_missing: bool = False,
+    ) -> None:
+        if fields or online is not None:
+            for polled in self._active_polls.values():
+                if result := polled.get(thing_code):
+                    result.apply_delta(
+                        fields, online, at, source,
+                        latest_source=latest_source, fill_missing=fill_missing,
+                    )
+            if published := self._published.get(thing_code):
+                before = published.state
+                published.apply_delta(
+                    fields, online, at, source,
+                    latest_source=latest_source, fill_missing=fill_missing,
+                )
+                published.record_sources(self.freshness)
+                updated = published.state
+                if updated is not before:
+                    if source == "mqtt":
+                        self._absorb_status_fields({thing_code: updated})
+                    self.async_set_updated_data({**self.data, thing_code: updated})
+                    if source == "mqtt":
+                        self._note_snapshot_trigger(thing_code, before, updated)
+        if source == "mqtt" and thing_code in self._published:
+            self._async_fetch_consumption_once()
 
     def _note_snapshot_trigger(
         self, thing_code: str, before: DeviceState, after: DeviceState
@@ -878,22 +1168,29 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 # the one moment a request buys something. Cooperative mode still declines:
                 # the user asked for the account to be left alone, and a stale total is a
                 # smaller price than an app that keeps signing out.
-                self.hass.async_create_task(self.async_fetch_consumption())
+                self._start_exclusive_task(self.async_fetch_consumption())
 
     async def async_shutdown(self) -> None:
-        """Tear down the push connection and the revalidation timer."""
+        """Invalidate callbacks and join renewal before removing active credentials."""
+        self._closed = True
+        cancelled = self._cancel_exclusive_tasks()
+        mqtt = self._activate_push(None, None)
+        self.snapshots.clear()
         if self._unsub_revalidate is not None:
             self._unsub_revalidate()
             self._unsub_revalidate = None
-        if self._mqtt is not None:
-            await self.hass.async_add_executor_job(self._mqtt.disconnect)
-            self._mqtt = None
+        await self.push_certificate.async_close(mqtt)
+        if cancelled:
+            await asyncio.gather(*cancelled, return_exceptions=True)
         await super().async_shutdown()
 
 
-def cert_file_paths(hass: HomeAssistant, entry_id: str) -> tuple[str, str]:
-    """Where this entry's push client certificate and its key live."""
-    base = hass.config.path(".storage", f"{DOMAIN}_{entry_id}")
+def cert_file_paths(
+    hass: HomeAssistant, entry_id: str, alternate: bool = False
+) -> tuple[str, str]:
+    """The entry has two private slots so preparing a candidate never overwrites its peer."""
+    suffix = ".renewal" if alternate else ""
+    base = hass.config.path(".storage", f"{DOMAIN}_{entry_id}{suffix}")
     return f"{base}.crt", f"{base}.key"
 
 
@@ -913,7 +1210,8 @@ async def async_cleanup_entry_storage(hass: HomeAssistant, entry_id: str) -> Non
         hass, CAPABILITY_STORAGE_VERSION, f"{CAPABILITY_STORAGE_KEY}_{entry_id}"
     )
     await store.async_remove()
-    await hass.async_add_executor_job(_remove_files, cert_file_paths(hass, entry_id))
+    paths = (*cert_file_paths(hass, entry_id), *cert_file_paths(hass, entry_id, True))
+    await hass.async_add_executor_job(_remove_files, paths)
 
 
 def _remove_files(paths: Iterable[str]) -> None:
@@ -943,11 +1241,16 @@ def _gating_tokens() -> frozenset[str]:
     return frozenset(tokens)
 
 
-def _thing_code_from_topic(topic: str) -> str | None:
-    """Extract the thing code from ``<region>/<region>_<thing_code>/<channel>``."""
+def _push_address(topic: str, region: str) -> tuple[str | None, PushChannel | None]:
+    """Accept only the subscribed topic shape and the fixed vendor channel names."""
     parts = topic.split("/")
-    if len(parts) < 2:
-        return None
-    middle = parts[1]
-    _, _, thing_code = middle.partition("_")
-    return thing_code or None
+    prefix = f"{region}_"
+    if (
+        len(parts) != 3
+        or parts[0] != region
+        or not parts[1].startswith(prefix)
+        or parts[2] not in MQTT_CHANNELS
+    ):
+        return None, None
+    thing_code = parts[1][len(prefix):]
+    return thing_code or None, cast(PushChannel, parts[2])

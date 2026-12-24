@@ -103,6 +103,20 @@ async def test_no_push_connection_means_ordinary_polling(
     assert cloud.calls(FakeCloud.QUERY) > before
 
 
+async def test_disconnected_push_no_longer_suppresses_polling(
+    hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy, push
+) -> None:
+    assert await setup_integration()
+    await push(HEARTBEAT_TOPIC, {"hbt": 1})
+    before = cloud.calls(FakeCloud.QUERY)
+
+    mqtt_spy.last.broker_disconnected()
+    await hass.async_block_till_done()
+    await _poll(hass)
+
+    assert cloud.calls(FakeCloud.QUERY) > before
+
+
 async def test_state_still_tracks_the_appliance_without_polling(
     hass: HomeAssistant, setup_integration, cloud: FakeCloud, mqtt_spy: MqttSpy
 ) -> None:

@@ -1,9 +1,8 @@
 """Cloud-push client over AWS IoT MQTT (mutual TLS).
 
 The device publishes JSON status frames to ``<region>/<region>_<thing_code>/dev``. This thin
-wrapper runs paho's network loop on its own thread and hands decoded ``(topic, payload)``
-pairs to a caller-supplied callback. That callback runs on paho's thread, so a Home
-Assistant caller must marshal it back onto the event loop.
+wrapper runs paho's network loop on its own thread and hands decoded messages to a
+caller-supplied callback. Callers using an event loop must marshal callbacks to it.
 
 paho is imported lazily so importing aiodollin never hard-requires it.
 """
@@ -13,6 +12,9 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from threading import Lock
 from typing import Any
 
 from ..redact import redact_path
@@ -21,6 +23,19 @@ _LOGGER = logging.getLogger(__name__)
 
 MessageCallback = Callable[[str, dict[str, Any]], None]
 StateCallback = Callable[[Any], None]
+
+
+@dataclass(frozen=True, slots=True)
+class MqttFrame:
+    """Decoded payload and receive metadata from the local MQTT client."""
+
+    topic: str
+    payload: dict[str, Any]
+    retain: bool
+    received_at: datetime
+
+
+FrameCallback = Callable[[MqttFrame], None]
 
 
 class MqttClient:
@@ -33,18 +48,27 @@ class MqttClient:
         port: int,
         client_id: str,
         ssl_context: Any,
-        on_message: MessageCallback,
+        on_message: MessageCallback | None = None,
+        on_frame: FrameCallback | None = None,
         on_connect: StateCallback | None = None,
         on_disconnect: StateCallback | None = None,
     ) -> None:
         import paho.mqtt.client as mqtt
 
         self._on_message = on_message
+        self._on_frame = on_frame
+        self._connected = False
         self._on_connect = on_connect
         self._on_disconnect = on_disconnect
         self._endpoint = endpoint
         self._port = port
-        self._subscriptions: list[str] = []
+        self._lock = Lock()
+        self._subscriptions: set[str] = set()
+        self._acknowledged: set[str] = set()
+        self._pending: dict[int, str] = {}
+        self._rejected: set[str] = set()
+        self._connection_failed = False
+        self._notify: Callable[[], None] | None = None
 
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -56,6 +80,12 @@ class MqttClient:
         self._client.on_message = self._handle_message
         self._client.on_connect = self._handle_connect
         self._client.on_disconnect = self._handle_disconnect
+        self._client.on_subscribe = self._handle_subscribe
+
+    @property
+    def connected(self) -> bool:
+        """Whether the broker has accepted the current connection."""
+        return self._connected
 
     def connect(self) -> None:
         """Start the background network loop and connect asynchronously."""
@@ -63,13 +93,74 @@ class MqttClient:
         self._client.loop_start()
 
     def subscribe(self, topics: str | Iterable[str]) -> None:
-        """Subscribe to one or more topics; remembered for re-subscribe on reconnect."""
+        """Remember each topic once. CONNACK submits any pre-connect subscriptions."""
         if isinstance(topics, str):
             topics = [topics]
+        with self._lock:
+            self._add_subscriptions(topics)
+
+    def set_subscriptions(self, topics: set[str]) -> None:
+        """Synchronize the broker and reconnect list to the current inventory."""
+        with self._lock:
+            removed = self._subscriptions - topics
+            if removed:
+                self._subscriptions.difference_update(removed)
+                self._acknowledged.difference_update(removed)
+                self._rejected.difference_update(removed)
+                # Retired SUBACKs must not grant readiness after removal and re-add.
+                self._pending = {
+                    mid: topic for mid, topic in self._pending.items() if topic not in removed
+                }
+                if self._connected:
+                    for topic in removed:
+                        self._client.unsubscribe(topic)
+            self._add_subscriptions(topics)
+
+    def _add_subscriptions(self, topics: Iterable[str]) -> None:
         for topic in topics:
             if topic not in self._subscriptions:
-                self._subscriptions.append(topic)
-            self._client.subscribe(topic, qos=0)
+                self._subscriptions.add(topic)
+                if self._connected:
+                    self._submit(topic)
+
+    def _submit(self, topic: str) -> None:
+        # Keep the lock across submission and MID registration: Paho's network thread
+        # can receive a SUBACK before subscribe() returns to the HA thread.
+        rc, mid = self._client.subscribe(topic, qos=0)
+        if rc == 0:
+            self._pending[mid] = topic
+        else:
+            self._rejected.add(topic)
+
+    def set_readiness_callback(self, notify: Callable[[], None] | None) -> None:
+        """Wake a candidate's owner when the broker changes its handshake state."""
+        with self._lock:
+            self._notify = notify
+
+    def activate_if_subscribed(self, required: set[str], activate: Callable[[], None]) -> bool:
+        """Activate synchronously while the broker state still satisfies the handoff."""
+        with self._lock:
+            if self._connection_failed or self._rejected & required:
+                raise ConnectionError("Broker rejected the connection or a required subscription")
+            if not self._connected or not required <= self._acknowledged:
+                return False
+            activate()
+            return True
+
+    def _handle_subscribe(
+        self, _client: Any, _userdata: Any, mid: int, reasons: list[Any], _properties: Any
+    ) -> None:
+        with self._lock:
+            topic = self._pending.pop(mid, None)
+            if topic is None:
+                return
+            # One filter per SUBSCRIBE, hence exactly one granted QoS or failure.
+            if len(reasons) == 1 and reasons[0] in (0, 1, 2):
+                self._acknowledged.add(topic)
+            else:
+                self._rejected.add(topic)
+            if self._notify is not None:
+                self._notify()
 
     def disconnect(self) -> None:
         """Say goodbye to the broker, then stop the network loop.
@@ -79,11 +170,15 @@ class MqttClient:
         and leave the broker holding the session open until it times out — which, with a
         client id derived from the config entry, blocks the *next* connection after a reload.
         """
-        self._client.disconnect()
-        self._client.loop_stop()
+        try:
+            self._client.disconnect()
+        finally:
+            self._client.loop_stop()
+            self._connected = False
 
     # -- paho callbacks (run on paho's network thread) ---------------------------------
     def _handle_message(self, _client: Any, _userdata: Any, message: Any) -> None:
+        received_at = datetime.now(UTC)
         try:
             payload = json.loads(message.payload.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
@@ -96,27 +191,37 @@ class MqttClient:
             payload = {"_raw": message.payload[:256].hex()}
         if not isinstance(payload, dict):
             payload = {"_value": payload}
-        self._on_message(message.topic, payload)
+        if self._on_frame is not None:
+            self._on_frame(MqttFrame(message.topic, payload, message.retain, received_at))
+        elif self._on_message is not None:
+            self._on_message(message.topic, payload)
 
     def _handle_connect(
         self, client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None
     ) -> None:
-        # Re-subscribe on every (re)connect — subscriptions do not survive a broker drop.
-        _LOGGER.debug(
-            "push connected (%s), re-subscribing to %s topic(s)",
-            reason_code,
-            len(self._subscriptions),
-        )
-        for topic in self._subscriptions:
-            client.subscribe(topic, qos=0)
+        with self._lock:
+            self._connected = reason_code == 0
+            self._connection_failed = not self._connected
+            self._acknowledged.clear()
+            self._rejected.clear()
+            self._pending.clear()
+            if self._connected:
+                for topic in self._subscriptions:
+                    self._submit(topic)
+            if self._notify is not None:
+                self._notify()
+        _LOGGER.debug("push connect result (%s)", reason_code)
         if self._on_connect is not None:
             self._on_connect(reason_code)
 
     def _handle_disconnect(
         self, _client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None
     ) -> None:
-        # The poll takes over while push is down, so a silent drop looks like nothing more
-        # than slower updates — this is the line that says why.
+        with self._lock:
+            self._connected = False
+            self._connection_failed = True
+            if self._notify is not None:
+                self._notify()
         _LOGGER.debug("push disconnected (%s)", reason_code)
         if self._on_disconnect is not None:
             self._on_disconnect(reason_code)

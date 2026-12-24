@@ -48,7 +48,7 @@ def test_a_fresh_install_shares_the_account() -> None:
 
 
 async def test_cooperative_mode_never_polls_on_its_own(
-    hass: HomeAssistant, setup_integration, cloud: FakeCloud, config_entry
+    hass: HomeAssistant, setup_integration, cloud: FakeCloud, config_entry, mqtt_spy
 ) -> None:
     """Not once, not even with the push channel silent.
 
@@ -62,6 +62,8 @@ async def test_cooperative_mode_never_polls_on_its_own(
     assert await setup_integration()
 
     before = cloud.calls(FakeCloud.QUERY)
+    mqtt_spy.last.broker_disconnected()
+    await hass.async_block_till_done()
     await _poll(hass, times=5)
 
     assert cloud.calls(FakeCloud.QUERY) == before
