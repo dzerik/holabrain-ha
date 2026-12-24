@@ -24,7 +24,7 @@ class HolabrainDebugPanel extends LitElement {
       _level: "", _paused: false, _duration: 15, _topicChoice: "", _customTopic: "",
       _payload: "{}", _format: "json", _qos: 0, _retain: false, _model: "", _modelType: "0xE1",
       _modelResult: null, _publishResult: null, _snapshot: null, _expanded: {}, _openedModel: "",
-      _context: 0, _cursor: 0, _generation: null, _timer: null, _readContext: null,
+      _context: 0, _captureRevision: 0, _cursor: 0, _generation: null, _timer: null, _readContext: null,
       _lastRead: -Infinity, _running: false,
     });
     this._visibility = () => this._syncPolling();
@@ -138,13 +138,13 @@ class HolabrainDebugPanel extends LitElement {
   }
   async _poll() {
     if (!this._visible || this._readContext === this._context) return;
-    const context = this._context, entry = this._entry;
+    const context = this._context, entry = this._entry, revision = this._captureRevision;
     this._readContext = context; this._lastRead = performance.now();
     try {
       const data = entry ? {config_entry_id:entry, after:this._cursor, limit:200,
         ...(this._generation ? {generation:this._generation} : {})} : {};
       const info = await this._call("debug_info", data);
-      if (!this._current(context, entry)) return;
+      if (!this._current(context, entry) || revision !== this._captureRevision) return;
       this._entries = info.entries || this._entries;
       this._pollError = "";
       if (!entry) {
@@ -200,7 +200,9 @@ class HolabrainDebugPanel extends LitElement {
     }
   }
   _capture(action) {
+    if (action === "start" && this._info?.capture?.active) return;
     return this._perform("debug_capture",{action,duration_minutes:this._duration},"capture",result => {
+      this._captureRevision++;
       this._info = {...this._info,capture:result};
       if (action === "clear") { this._events = []; this._cursor = 0; this._generation = null; this._expanded = {}; }
     });
@@ -254,13 +256,14 @@ class HolabrainDebugPanel extends LitElement {
   _body(event) {
     if (!event) return html`<p class="help">${this.t("debug_waiting_pair")}</p>`;
     const hasBody = Object.hasOwn(event,"body");
+    const bodylessControl = event.transport === "mqtt" && ["pingreq", "pingresp"].includes(event.kind);
     return html`<div><div class="body-head"><h4>${this.t(`debug_${event.kind}`)}</h4>
       ${hasBody ? this._copy(event.body) : nothing}</div>
       <div class="meta">${event.status_code ? html`<span>HTTP ${event.status_code}</span>` : nothing}
         ${event.business_code !== undefined ? html`<span>${this.t("debug_business_code")}: ${event.business_code}</span>` : nothing}
         ${event.data_size !== undefined ? html`<span>${event.data_size} B</span>` : nothing}</div>
       ${hasBody ? html`<pre>${json(event.body)}</pre>${this._values(event.body)}` :
-        html`<p class="help">${this.t(event.truncated ? "debug_truncated" : "debug_body_omitted")} ${event.body_format || ""}</p>`}</div>`;
+        html`<p class="help">${this.t(bodylessControl ? "debug_control_no_body" : event.truncated ? "debug_truncated" : "debug_body_omitted")} ${event.body_format || ""}</p>`}</div>`;
   }
   _groups() {
     const groups = new Map();
@@ -284,7 +287,7 @@ class HolabrainDebugPanel extends LitElement {
     return html`<section class="surface"><h2>${t("debug_journal")}</h2>
       <div class="row tight"><label>${t("debug_duration")}<input id="capture-duration" type="number" min="1" max="60"
         .value=${String(this._duration)} @input=${e=>this._duration=Number(e.target.value)}></label>
-        <button id="start-capture" ?disabled=${!this._entry || this._busy.capture || !Number.isInteger(this._duration) || this._duration<1 || this._duration>60}
+        <button id="start-capture" ?disabled=${!this._entry || this._info?.capture?.active || this._busy.capture || !Number.isInteger(this._duration) || this._duration<1 || this._duration>60}
           @click=${()=>this._capture("start")}>${t("debug_start")}</button>
         <button id="stop-capture" ?disabled=${!this._info?.capture?.active || this._busy.capture}
           @click=${()=>this._capture("stop")}>${t("debug_stop")}</button>
@@ -357,7 +360,10 @@ class HolabrainDebugPanel extends LitElement {
       <div class="status" role="status">${status ? html`<strong class=${status.mqtt_connected?"ok":"bad"}>MQTT: ${t(status.mqtt_connected?"debug_connected":"debug_disconnected")}</strong>
         <div class="meta"><span>${t("debug_recording")}: ${t(capture?.active?"debug_on":"debug_off")}${capture?.active?` ${this._date(capture.expires_at)}`:""}</span>
           <span>${status.mode}</span><span>${t("debug_last_status")}: ${this._date(status.last_push)}</span>
-          <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span></div>` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
+          <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span>
+          ${status.mqtt ? html`<span id="mqtt-subscriptions">${t("debug_subscriptions")}: ${status.mqtt.subscriptions.acknowledged}/${status.mqtt.subscriptions.requested}
+            (${t("debug_pending")}: ${status.mqtt.subscriptions.pending}, ${t("debug_rejected")}: ${status.mqtt.subscriptions.rejected})</span>
+            <span id="mqtt-messages">${t("debug_mqtt_messages")}: ${status.mqtt.messages_received}</span>` : ""}</div>` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
       ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
         <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
         <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>

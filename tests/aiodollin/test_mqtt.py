@@ -45,6 +45,47 @@ def _build(paho_client, received: list[tuple[str, dict[str, Any]]]) -> MqttClien
     )
 
 
+def test_subscription_diagnostics_distinguish_connection_from_suback(paho_client):
+    client = _build(paho_client, [])
+    client.set_subscriptions({"demo/device/dev"})
+    paho_client.on_connect(paho_client, None, {}, 0, None)
+    assert client.diagnostics()["subscriptions"] == {
+        "requested": 1, "acknowledged": 0, "pending": 1, "rejected": 0,
+    }
+    paho_client.on_subscribe(paho_client, None, 1, [0], None)
+    assert client.diagnostics()["subscriptions"]["acknowledged"] == 1
+    paho_client.on_message(paho_client, None, FakeMessage("demo/device/dev", b'{"power":"1"}'))
+    assert client.diagnostics()["messages_received"] == 1
+    assert client.diagnostics()["last_message_at"] is not None
+    paho_client.on_disconnect(paho_client, None, {}, 1, None)
+    assert client.diagnostics()["subscriptions"]["acknowledged"] == 0
+    paho_client.on_connect(paho_client, None, {}, 0, None)
+    paho_client.on_subscribe(paho_client, None, 1, [128], None)
+    assert client.diagnostics()["subscriptions"]["rejected"] == 1
+    assert "demo/device" not in str(client.diagnostics())
+
+
+def test_control_traces_include_only_safe_protocol_metadata(paho_client):
+    traces = []
+    client = MqttClient(
+        endpoint="broker.invalid", port=8883, client_id="test", ssl_context=MagicMock(),
+        trace_sink=traces.append,
+    )
+    client.set_subscriptions({"demo/device/dev"})
+    paho_client.on_connect(paho_client, None, {}, 0, None)
+    paho_client.on_subscribe(paho_client, None, 1, [0], None)
+    paho_client.on_log(paho_client, None, 16, "Sending PINGREQ")
+    paho_client.on_log(paho_client, None, 16, "Received PINGRESP")
+    paho_client.on_log(paho_client, None, 16, "password=private arbitrary logger text")
+    paho_client.on_disconnect(paho_client, None, {}, 1, None)
+    assert [event.kind for event in traces] == [
+        "subscribe", "connect", "suback", "pingreq", "pingresp", "disconnect",
+    ]
+    assert traces[2].mid == 1
+    assert traces[2].topic == "demo/device/dev"
+    assert "private" not in str(traces)
+
+
 def test_the_broker_is_told_goodbye_before_the_loop_is_stopped(paho_client) -> None:
     """``disconnect()`` only queues the packet — the network loop is what sends it.
 

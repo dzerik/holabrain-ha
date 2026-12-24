@@ -89,6 +89,8 @@ class MqttClient:
         self._rejected: set[str] = set()
         self._connection_failed = False
         self._notify: Callable[[], None] | None = None
+        self._messages_received = 0
+        self._last_message_at: datetime | None = None
 
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -101,11 +103,44 @@ class MqttClient:
         self._client.on_connect = self._handle_connect
         self._client.on_disconnect = self._handle_disconnect
         self._client.on_subscribe = self._handle_subscribe
+        self._client.on_log = self._handle_log
 
     @property
     def connected(self) -> bool:
         """Whether the broker has accepted the current connection."""
         return self._connected
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Return cached transport health without exposing topics or connection secrets."""
+        with self._lock:
+            return {
+                "subscriptions": {
+                    "requested": len(self._subscriptions),
+                    "acknowledged": len(self._acknowledged),
+                    "pending": len(self._pending),
+                    "rejected": len(self._rejected),
+                },
+                "messages_received": self._messages_received,
+                "last_message_at": (
+                    self._last_message_at.isoformat() if self._last_message_at else None
+                ),
+            }
+
+    def _trace_control(
+        self, kind: str, direction: str, *, topic: str | None = None,
+        mid: int | None = None, code: int | None = None,
+    ) -> None:
+        emit_trace(self._trace_sink, TraceEvent(
+            datetime.now(UTC), "mqtt", kind, direction, topic=topic, mid=mid,
+            data=json.dumps({"code": code}).encode() if type(code) is int else None,
+        ))
+
+    def _handle_log(self, _client: Any, _userdata: Any, _level: int, message: str) -> None:
+        # Never forward arbitrary Paho log text: it can contain client IDs and payloads.
+        if message == "Sending PINGREQ":
+            self._trace_control("pingreq", "out")
+        elif message == "Received PINGRESP":
+            self._trace_control("pingresp", "in")
 
     def publish(
         self, topic: str, payload: bytes, *, qos: int = 0, retain: bool = False
@@ -177,6 +212,7 @@ class MqttClient:
             self._pending[mid] = topic
         else:
             self._rejected.add(topic)
+        self._trace_control("subscribe", "out", topic=topic, mid=mid, code=int(rc))
 
     def set_readiness_callback(self, notify: Callable[[], None] | None) -> None:
         """Wake a candidate's owner when the broker changes its handshake state."""
@@ -205,6 +241,8 @@ class MqttClient:
                 self._acknowledged.add(topic)
             else:
                 self._rejected.add(topic)
+            code = getattr(reasons[0], "value", reasons[0]) if len(reasons) == 1 else None
+            self._trace_control("suback", "in", topic=topic, mid=mid, code=code)
             if self._notify is not None:
                 self._notify()
 
@@ -225,6 +263,9 @@ class MqttClient:
     # -- paho callbacks (run on paho's network thread) ---------------------------------
     def _handle_message(self, _client: Any, _userdata: Any, message: Any) -> None:
         received_at = datetime.now(UTC)
+        with self._lock:
+            self._messages_received += 1
+            self._last_message_at = received_at
         emit_trace(self._trace_sink, TraceEvent(
             received_at, "mqtt", "rx", "in", topic=message.topic, data=message.payload,
             retain=message.retain, qos=getattr(message, "qos", None),
@@ -262,6 +303,7 @@ class MqttClient:
             if self._notify is not None:
                 self._notify()
         _LOGGER.debug("push connect result (%s)", reason_code)
+        self._trace_control("connect", "in", code=getattr(reason_code, "value", reason_code))
         if self._on_connect is not None:
             self._on_connect(reason_code)
 
@@ -270,9 +312,12 @@ class MqttClient:
     ) -> None:
         with self._lock:
             self._connected = False
+            self._acknowledged.clear()
+            self._pending.clear()
             self._connection_failed = True
             if self._notify is not None:
                 self._notify()
         _LOGGER.debug("push disconnected (%s)", reason_code)
+        self._trace_control("disconnect", "in", code=getattr(reason_code, "value", reason_code))
         if self._on_disconnect is not None:
             self._on_disconnect(reason_code)

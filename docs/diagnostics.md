@@ -44,7 +44,11 @@ Each appliance block carries:
 ### Read connection and status freshness
 
 `coordinator.push_connected` reflects whether the MQTT broker accepted the current
-connection and it is still open. `last_push` records the UTC receipt time of any MQTT
+connection and it is still open. `coordinator.mqtt.subscriptions` reports requested,
+acknowledged, pending and rejected subscriptions separately: an accepted connection
+does not prove permission to receive appliance messages. `messages_received` counts
+incoming PUBLISH messages; connection and keepalive events do not increment it.
+`last_push` records the UTC receipt time of any MQTT
 frame, including a heartbeat or an unrecognised message. `last_push_frame` adds the retain
 flag and the channel (`dev`, `hbt`, `will`, or null for an unrecognised topic).
 Appliance identifiers and full topics are omitted from frame metadata.
@@ -173,6 +177,9 @@ state, appliance freshness, known MQTT topics and a journal page. Pass `after` a
 the sanitized journal. Reading these actions performs no cloud requests. Use
 `debug_capture` with `action: stop` or `action: clear` to stop recording or clear that
 account's journal. Clearing keeps an active capture running. Reloading stops its capture.
+Starting an active capture again keeps its existing expiry and buffered messages.
+The journal includes MQTT connection, subscribe/SUBACK and ping events while capture is
+active; these describe the broker connection and do not count as appliance updates.
 
 Capture is off by default, lasts 1–60 minutes, and shares a limit of 1000 events / 4 MiB
 across accounts. Each event is at most 8 KiB. Device command/query and model dictionary

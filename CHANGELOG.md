@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.4] - 2026-12-24
+
+### Fixed
+
+- Disable capture start while recording and preserve the active session on repeated
+  service calls. Ignore stale journal polls after start, stop and clear actions.
+- Show broker-confirmed, pending and rejected MQTT subscription counts separately
+  from connection status, plus the number of incoming appliance messages.
+- Capture MQTT subscribe/SUBACK, connection and keepalive events without forwarding
+  arbitrary client log text. Keep appliance messages distinct from protocol traffic.
+- Identify bodyless MQTT keepalive packets explicitly and label transport events
+  instead of showing an excluded-body warning for normal protocol traffic.
+
 ## [0.26.2] - 2026-12-24
 
 ### Added
@@ -662,7 +675,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...HEAD
+[0.26.4]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...v0.26.4
 [0.26.2]: https://github.com/dzerik/holabrain-ha/compare/v0.19.0...v0.26.2
 [0.3.0]: https://github.com/dzerik/holabrain-ha/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dzerik/holabrain-ha/compare/v0.1.0...v0.2.0
