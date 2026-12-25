@@ -162,6 +162,12 @@ class SseChannel:
         self._last_event: str | None = None
         self._last_heartbeat: str | None = None
         self._last_disconnect: str | None = None
+        self._running = False
+
+    @property
+    def running(self) -> bool:
+        """Whether a reader owns this channel, including during reconnect backoff."""
+        return self._running
 
     def diagnostics(self) -> dict[str, Any]:
         return {
@@ -231,6 +237,9 @@ class SseChannel:
         if self._http.region not in _HOSTS:
             self._state = "unsupported"
             return
+        if self._running:
+            raise RuntimeError("SSE reader already running")
+        self._running = True
         blocked: Session | None = None
         resolved: Session | None = None
         session: Session | None = None
@@ -293,6 +302,7 @@ class SseChannel:
                     self._state = "retry"
                 await asyncio.sleep(_RETRY_SECONDS)
         finally:
+            self._running = False
             if self._state != "unsupported":
                 self._state = "off"
 

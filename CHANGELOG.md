@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Standalone Python programs can use [DollinClient.connect()](docs/standalone.md)
+  to read device snapshots, follow SSE updates, renew the session and optionally
+  poll without Home Assistant.
+
 ### Fixed
 
 - Report why the last SSE connection ended, including missed heartbeats, closed

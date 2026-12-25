@@ -7,6 +7,8 @@ topics for a device. Construct it with :meth:`DollinClient.create`, injecting an
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -19,6 +21,7 @@ from .api.devices import DeviceApi
 from .api.statistics import StatisticsApi
 from .auth.manager import AuthManager
 from .auth.store import TokenStore
+from .connection import Connection
 from .const import DEFAULT_REGION, MQTT_CHANNELS, MQTT_TOPIC_TEMPLATE
 from .trace import TraceSink
 from .transport.http import HttpTransport
@@ -41,6 +44,27 @@ class DollinClient:
         self.statistics = StatisticsApi(auth)
         self.catalog = CatalogApi(auth)
         self.sse = SseChannel(transport, auth)
+        self._managed = False
+
+    @asynccontextmanager
+    async def connect(self, *, poll_interval: float | None = 60) -> AsyncIterator[Connection]:
+        """Own SSE, token renewal and HTTP snapshots until the context exits.
+
+        Use only when this client owns the account. None disables periodic snapshots.
+        The caller remains responsible for its injected HTTP client.
+        """
+        if self._managed or self.sse.running:
+            raise RuntimeError("The client already has an active reader")
+        connection = Connection(self, poll_interval)
+        self._managed = True
+        try:
+            await connection._start()
+            yield connection
+        finally:
+            try:
+                await connection._close()
+            finally:
+                self._managed = False
 
     async def _async_status(self, thing_code: str) -> dict[str, Any]:
         """Status snapshot used by the presence-based capability resolver."""

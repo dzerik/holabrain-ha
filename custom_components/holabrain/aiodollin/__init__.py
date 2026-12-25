@@ -18,6 +18,7 @@ from .api.capabilities import (
 from .auth.store import InMemoryTokenStore, Session, TokenStore
 from .bitfield import decode_bitfield
 from .client import DollinClient
+from .connection import Connection, DeviceEvent
 from .discovery import DiscoveredAppliance, async_discover
 from .dto.capability import (
     CAPABILITY_SCHEMA_VERSION,
@@ -48,8 +49,10 @@ __all__ = [
     "CapabilityProfile",
     "Certificate",
     "Claimable",
+    "Connection",
     "CredentialsRejectedError",
     "Device",
+    "DeviceEvent",
     "DeviceState",
     "DiscoveredAppliance",
     "DollinClient",
