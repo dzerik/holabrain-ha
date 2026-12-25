@@ -151,6 +151,36 @@ window.runDebugChecks = async () => {
   assert(element("sse-status")?.textContent.includes("Connected"), "SSE readiness is separate");
   assert(element("sse-messages")?.textContent.includes("1/2"), "SSE applied and received counts");
   assert(element("view-entities").getAttribute("aria-pressed") === "true", "Entities first");
+  await click("view-journal");
+  assert(element("device").value === "appliance-demo-a" && !element("snapshot-a").disabled,
+    "Preselect the single appliance and enable its snapshots");
+  const recording = root.querySelector(".recording");
+  assert(element("start-capture").parentElement.contains(recording) &&
+    !root.querySelector(".views .recording"), "Keep recording status with capture controls");
+  assert(child._groups().some(group => group.events.some(ev=>ev.kind==="pingresp")),
+    "The only appliance retains account-level MQTT events");
+  await click("view-profile");
+  assert(!element("device").getClientRects().length && !element("snapshot-a").getClientRects().length &&
+    !element("snapshot-b").getClientRects().length, "The model inspector has no journal controls");
+  assert(element("model").value === "MODEL001" && element("model-type").value === "0xE1",
+    "Pre-fill the model and appliance type");
+  const profileBounds = element("model").closest(".surface").getBoundingClientRect();
+  const accountBounds = root.querySelector(".account").getBoundingClientRect();
+  assert(Math.abs(profileBounds.left-accountBounds.left)<1 &&
+    Math.abs(profileBounds.right-accountBounds.right)<1, "Align profile and account edges");
+  await edit("model", "");
+  const polls = () => state.calls.filter(c=>c.request.service==="debug_info").length;
+  const previous = polls();
+  await until(() => polls() > previous, "Poll while editing");
+  assert(element("model").value === "", "Polling cannot restore a cleared model");
+  await click("reset-model");
+  assert(element("model").value === "MODEL001", "Restore the connected model");
+  await edit("model", "MODEL003");
+  await click("view-journal");
+  await edit("device", "", "change");
+  await edit("device", "appliance-demo-a", "change");
+  assert(element("model").value === "MODEL003", "Filtering the journal preserves a manual model");
+  checks.push("single-appliance default, manual model, independent filters and aligned tools");
   await click("view-requests");
   await until(() => element("request-send") && !element("request-send").disabled, "Single appliance loads");
   const requests = () => state.calls.filter(c=>c.request.service==="debug_request").map(c=>c.request.service_data);
@@ -220,6 +250,8 @@ window.runDebugChecks = async () => {
   await click("start-capture");
   await until(() => state.active && !element("stop-capture").disabled, "Capture starts");
   assert(element("start-capture").disabled, "Active capture cannot be started again");
+  assert(root.querySelector(".recording.active") && element("view-journal").querySelector(".record-dot"),
+    "Active recording remains visible on the journal navigation button");
   const starts = state.calls.filter(c => c.request.service === "debug_capture").length;
   await click("start-capture");
   assert(state.calls.filter(c => c.request.service === "debug_capture").length === starts,
@@ -310,6 +342,7 @@ window.runDebugChecks = async () => {
   await child.updateComplete;
   await sleep(50);
   assert(!modelExchange.open, "User can close an exchange opened by model inspector");
+  assert(element("device").value === "", "Cross-model search keeps the all-appliance filter");
   if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
   else delete navigator.clipboard;
   await edit("device", "appliance-demo-a", "change");
@@ -346,6 +379,21 @@ window.runDebugChecks = async () => {
   await sleep(50);
   assert(!root.textContent.includes("Demo dishwasher a"), "Late old response cannot replace new account");
   checks.push("disconnection and delayed account response isolation");
+  await click("view-profile");
+  const original = child._info;
+  const second = {...original.devices[0],device_id:"other",device_ref:"other",name:"Lamp",model:"LAMP0001",device_type:"0x13"};
+  child._info = {...original,devices:[...original.devices,second]};
+  await child.updateComplete;
+  await edit("profile-device","other","change");
+  assert(element("model").value==="LAMP0001" && element("model-type").value==="0x13",
+    "The inspector can use another appliance without relying on the journal");
+  assert(element("device").value==="appliance-demo-b","The journal keeps its appliance");
+  await edit("model","LAMP0002");
+  assert(element("profile-device").value==="" && element("model").value==="LAMP0002",
+    "Typing a separate model returns the profile selector to manual");
+  child._info = original;
+  await child.updateComplete;
+  checks.push("multi-appliance profile presets and manual entry");
 
   const reads = () => state.calls.filter(c => c.request.service === "debug_info").length;
   Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "hidden"});

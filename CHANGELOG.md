@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Align the model inspector with the rest of Diagnostics. Keep appliance filters,
+  snapshots and capture status in the journal. Select a sole appliance automatically
+  and preserve manual model searches across refreshes and filter changes.
 - Report why the last SSE connection ended, including missed heartbeats, closed
   streams and session loss, without exposing request URLs or exception text.
 

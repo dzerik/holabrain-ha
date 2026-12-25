@@ -13,7 +13,7 @@ class HolabrainDebugPanel extends LitElement {
     const state = ["_draft", "_view", "_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
       "_deviceRef", "_search", "_transport", "_direction", "_level", "_paused", "_duration",
       "_topicChoice", "_customTopic", "_payload", "_format", "_qos", "_retain",
-      "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
+      "_profileRef", "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
     return { hass: {type: Object}, ...Object.fromEntries(state.map(key => [key, {state: true}])) };
   }
 
@@ -21,7 +21,7 @@ class HolabrainDebugPanel extends LitElement {
     super();
     Object.assign(this, {
       hass: null, _view: "entities", _entries: [], _entry: "", _info: null, _events: [], _busy: {},
-      _error: "", _pollError: "", _deviceRef: "", _search: "", _transport: "", _direction: "",
+      _error: "", _pollError: "", _deviceRef: null, _profileRef: null, _search: "", _transport: "", _direction: "",
       _level: "", _paused: false, _duration: 15, _topicChoice: "", _customTopic: "",
       _payload: "{}", _format: "json", _qos: 0, _retain: false, _model: "", _modelType: "0xE1",
       _modelResult: null, _publishResult: null, _snapshot: null, _expanded: {}, _openedModel: "",
@@ -61,13 +61,26 @@ class HolabrainDebugPanel extends LitElement {
         background:color-mix(in srgb,var(--hb-accent) 15%,transparent); font-weight:600; }
       .views button[aria-pressed=true] ha-icon { color:var(--hb-accent); }
       .views ha-icon { --mdc-icon-size:18px; }
-      .recording { display:inline-flex; margin-left:auto; color:var(--hb-muted);
-        align-items:center; gap:6px; font-size:13px; line-height:1.45; }
-      .recording.active::before { content:""; width:8px; height:8px; border-radius:50%;
-        background:var(--hb-bad); }
-      .scope { margin-bottom:16px; align-items:end; }
+      .recording { display:inline-flex; align-items:center; gap:6px; color:var(--hb-muted);
+        font-size:13px; line-height:1.45; }
+      .record-dot, .recording.active::before { content:""; width:8px; height:8px; flex:none;
+        border-radius:50%; background:var(--hb-bad); }
+      .row.capture { align-items:end; margin-bottom:14px; }
+      .capture .recording { min-height:42px; }
+      .capture #capture-duration { max-width:115px; }
+      .row.scope { align-items:end; padding-top:14px; border-top:1px solid var(--divider-color,#ddd); }
       .scope label { max-width:540px; }
-      .stack { max-width:840px; margin-inline:auto; }
+      .profile-form { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto;
+        gap:14px; align-items:end; margin-top:18px; }
+      .profile-form input { font-family:ui-monospace,monospace; }
+      .profile-form .source { grid-column:1/-1; }
+      .profile-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+      .profile-heading h2 { margin:0; }
+      .profile-heading button { min-height:36px; max-width:100%; }
+      .profile .help { max-width:none; }
+      .profile #model-result button { max-width:100%; }
+      .profile button ha-icon { --mdc-icon-size:18px; }
+      .profile .result { border-top:1px solid var(--divider-color,#ddd); padding-top:16px; margin-top:20px; }
       .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
       .row > label { flex:1 1 160px; }
       .row.tight > label { flex:0 1 auto; }
@@ -85,6 +98,7 @@ class HolabrainDebugPanel extends LitElement {
       .account .ok { color:var(--hb-ok); } .account .bad { color:var(--hb-bad); }
       .help { color:var(--hb-muted); font-size:.85rem; max-width:76ch; }
       .error { border-left:3px solid var(--hb-bad); padding:10px 12px; margin:0 0 16px; overflow-wrap:anywhere; }
+      .journal-tools { margin-top:14px; }
       .journal { max-height:72vh; overflow:auto; overflow-anchor:none; margin-top:14px; }
       details { border-top:1px solid var(--divider-color,#ddd); }
       summary { cursor:pointer; padding:12px 0; line-height:1.5; overflow-wrap:anywhere; }
@@ -123,7 +137,7 @@ class HolabrainDebugPanel extends LitElement {
       @media (max-width:440px) {
         .parameter { grid-template-columns:minmax(0,1fr); }
       }
-      .caption { margin: 0 0 14px; }
+      .caption { margin:10px 0 0; align-items:center; }
       .empty { color:var(--hb-muted); padding:22px 0; line-height:1.6; }
       .filters { display:grid; grid-template-columns:2fr repeat(3,minmax(0,1fr)); gap:12px; margin:16px 0; }
       @keyframes hb-reveal { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
@@ -138,7 +152,14 @@ class HolabrainDebugPanel extends LitElement {
       @media (max-width:700px) {
         .views { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; }
         .views button { justify-content:start; text-align:left; font-size:13px; padding:8px; }
-        .recording { grid-column:1/-1; margin:5px 0; }
+        .capture .recording { min-height:0; flex-basis:100%; }
+        .profile-form { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:12px; }
+        .profile-form button { grid-column:1/-1; }
+        .row.capture, .row.journal-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .capture label, .capture .recording, .journal-tools button:last-child { grid-column:1/-1; }
+        .capture label { display:flex; align-items:center; gap:12px; }
+        .capture .recording { grid-row:2; }
+        .capture button, .journal-tools button { padding:8px; overflow-wrap:anywhere; }
         .account { padding:14px; grid-template-columns:minmax(0,1fr); gap:10px; }
         .account details { padding-top:10px; border-top:1px solid var(--divider-color,#ddd); }
         .account summary .meta { font-size:12px; }
@@ -227,8 +248,17 @@ class HolabrainDebugPanel extends LitElement {
       if (this._topicChoice !== "custom" && !info.topics?.some(t => t.topic === this._topicChoice)) {
         this._topicChoice = info.topics?.[0]?.topic || "custom";
       }
-      if (!this._model && info.devices?.[0]) {
-        this._model = info.devices[0].model; this._modelType = info.devices[0].device_type;
+      const devices = info.devices || [];
+      // null means no initial choice yet. An explicit "" means all devices or manual input.
+      if (this._deviceRef === null && devices.length) {
+        this._deviceRef = devices.length === 1 ? devices[0].device_ref : "";
+      } else if (this._deviceRef && !this._device) {
+        this._deviceRef = ""; this._snapshot = null;
+      }
+      if (this._profileRef === null && devices.length) {
+        this._fillModel(devices.length === 1 ? devices[0] : null);
+      } else if (this._profileRef && !devices.some(d => d.device_ref === this._profileRef)) {
+        this._profileRef = "";
       }
       if (!this._paused && page.events?.length) {
         await this.updateComplete;
@@ -245,7 +275,7 @@ class HolabrainDebugPanel extends LitElement {
     this._invalidate(); this._entry = entry; this._info = null; this._events = [];
     this.dispatchEvent(new CustomEvent("hb-account", {detail:entry}));
     this._cursor = 0; this._generation = null; this._expanded = {}; this._openedModel = "";
-    this._deviceRef = ""; this._search = ""; this._error = ""; this._pollError = "";
+    this._deviceRef = null; this._profileRef = null; this._search = ""; this._error = ""; this._pollError = "";
     this._topicChoice = ""; this._customTopic = ""; this._payload = "{}"; this._qos = 0; this._retain = false;
     this._model = ""; this._modelType = "0xE1"; this._modelResult = null;
     this._publishResult = null; this._snapshot = null; this._schedule();
@@ -285,6 +315,17 @@ class HolabrainDebugPanel extends LitElement {
     return this._perform("mqtt_publish",{topic:this._topic,payload:this._payload,payload_format:this._format,
       qos:this._qos,retain:this._retain},"publish",result => { this._publishResult = result; });
   }
+  _fillModel(device) {
+    this._profileRef = device?.device_ref || "";
+    this._model = device?.model || "";
+    this._modelType = device?.device_type || "0xE1";
+    this._modelResult = null;
+  }
+  _editModel(field, value) {
+    this._profileRef = "";
+    this[field] = value;
+    this._modelResult = null;
+  }
   _inspect() {
     this._modelResult = null;
     return this._perform("inspect_model",{model:this._model.trim().toUpperCase(),device_type:this._modelType.trim()},
@@ -292,8 +333,10 @@ class HolabrainDebugPanel extends LitElement {
   }
   _snapshotSlot(slot) {
     if (!this._device?.device_id) return;
-    return this._perform("capture_snapshot",{device_id:this._device.device_id,slot},"snapshot",
-      result => { this._snapshot = result; });
+    const device_id = this._device.device_id;
+    return this._perform("capture_snapshot",{device_id,slot},"snapshot", result => {
+      if (this._device?.device_id === device_id) this._snapshot = result;
+    });
   }
   _export() {
     return this._perform("debug_info",{export:true},"export",result => {
@@ -336,10 +379,17 @@ class HolabrainDebugPanel extends LitElement {
       if (!groups.has(id)) groups.set(id,{id,events:[]});
       groups.get(id).events.push(event);
     }
-    const model = this._device?.model, search = this._search.toLowerCase();
+    const search = this._search.toLowerCase();
+    const inScope = event => {
+      if (!this._deviceRef) return true;
+      if (event.device_ref) return event.device_ref === this._deviceRef;
+      if (event.model) return event.model === this._device?.model;
+      // The single-device default must not hide account-level transport events.
+      return this._info?.devices?.length === 1;
+    };
     return [...groups.values()].filter(group => group.events.some(event =>
       (!this._transport || event.transport===this._transport) && (!this._direction || event.direction===this._direction) &&
-      (!this._level || event.level===this._level) && (!this._deviceRef || event.device_ref===this._deviceRef || event.model===model)
+      (!this._level || event.level===this._level) && inScope(event)
     ) && (!search || json(group.events).toLowerCase().includes(search))).reverse();
   }
   _toggle(id, open) {
@@ -347,14 +397,34 @@ class HolabrainDebugPanel extends LitElement {
     this._expanded = Object.fromEntries(entries);
   }
   _journal() {
-    const t = this.t, groups = this._groups();
+    const t = this.t, groups = this._groups(), capture = this._info?.capture;
     return html`<section class="surface"><h2>${t("debug_journal")}</h2>
-      <div class="row tight"><label>${t("debug_duration")}<input id="capture-duration" type="number" min="1" max="60"
+      <div class="row tight capture"><label>${t("debug_duration")}<input id="capture-duration" type="number" min="1" max="60"
         .value=${String(this._duration)} @input=${e=>this._duration=Number(e.target.value)}></label>
         <button id="start-capture" ?disabled=${!this._entry || this._info?.capture?.active || this._busy.capture || !Number.isInteger(this._duration) || this._duration<1 || this._duration>60}
           @click=${()=>this._capture("start")}>${t("debug_start")}</button>
         <button id="stop-capture" ?disabled=${!this._info?.capture?.active || this._busy.capture}
           @click=${()=>this._capture("stop")}>${t("debug_stop")}</button>
+        <span class="recording ${capture?.active?"active":""}" role="status">${t("debug_recording")}:
+          ${capture?.active?`${t("debug_on")} ${this._date(capture.expires_at)}`:t("debug_off")}</span>
+      </div>
+      <div class="row scope">
+        <label>${t("debug_device")}<select id="device" @change=${e=>{
+          this._deviceRef=e.target.value; this._snapshot=null;
+        }}>
+          <option value="" ?selected=${!this._deviceRef}>${t("debug_all_devices")}</option>
+          ${(this._info?.devices || []).map(device=>html`
+            <option value=${device.device_ref} ?selected=${device.device_ref===this._deviceRef}>
+              ${device.name} (${device.model})</option>`)}
+        </select></label>
+      <button id="snapshot-a" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("a")}>${t("debug_snapshot_a")}</button>
+      <button id="snapshot-b" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("b")}>${t("debug_snapshot_b")}</button></div>
+      ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
+        <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
+        <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>
+        <span>${this._date(this._device.freshness?.last_status_at)}</span></div>`:nothing}
+      ${this._snapshot?html`<p role="status">${t("debug_snapshot_saved")}: ${this._snapshot.slot.toUpperCase()} — ${this._date(this._snapshot.captured_at)}</p>`:nothing}
+      <div class="row journal-tools">
         <button id="clear-capture" ?disabled=${!this._entry || this._busy.capture} @click=${()=>this._capture("clear")}>${t("debug_clear")}</button>
         <button id="export-journal" ?disabled=${!this._entry || this._busy.export} @click=${()=>this._export()}>${t("debug_export")}</button>
         <button id="pause-scroll" aria-pressed=${String(this._paused)} @click=${()=>this._paused=!this._paused}>${t(this._paused?"debug_resume_scroll":"debug_pause_scroll")}</button></div>
@@ -398,14 +468,43 @@ class HolabrainDebugPanel extends LitElement {
   }
   _inspector() {
     const t = this.t, valid = /^[A-Za-z0-9]{8}$/u.test(this._model.trim()) && /^0x[0-9a-f]{2}$/iu.test(this._modelType.trim());
-    return html`<section class="surface"><h2>${t("debug_model")}</h2><p class="help">${t("debug_model_help")}</p>
-      <div class="form"><div class="row"><label>${t("debug_model_code")}<input id="model" maxlength="8" .value=${this._model} @input=${e=>this._model=e.target.value}></label>
-        <label>${t("debug_model_type")}<input id="model-type" .value=${this._modelType} @input=${e=>this._modelType=e.target.value}></label></div>
-        <button id="inspect" ?disabled=${!this._entry || !valid || this._busy.inspect} @click=${()=>this._inspect()}>${t(this._busy.inspect?"debug_loading":"debug_inspect")}</button></div>
+    const devices = this._info?.devices || [];
+    const busy = this._busy.inspect;
+    return html`<section class="surface profile">
+      <div class="profile-heading"><h2>${t("debug_model")}</h2>
+        ${devices.length===1 && this._profileRef==="" ? html`
+          <button id="reset-model" ?disabled=${busy} @click=${()=>this._fillModel(devices[0])}>
+            <ha-icon icon="mdi:restore"></ha-icon>${t("debug_restore_model")} · ${devices[0].model}
+          </button>` : nothing}
+      </div>
+      <p class="help">${t("debug_model_help")}</p>
+      <form class="profile-form" @submit=${e=>{
+        e.preventDefault();
+        if (this._entry && valid && !busy) this._inspect();
+      }}>
+        ${devices.length>1 ? html`<label class="source">${t("debug_fill_from")}
+          <select id="profile-device" ?disabled=${busy}
+            @change=${e=>this._fillModel(devices.find(d=>d.device_ref===e.target.value))}>
+            <option value="" ?selected=${!this._profileRef}>${t("debug_manual_model")}</option>
+            ${devices.map(d=>html`<option value=${d.device_ref} ?selected=${d.device_ref===this._profileRef}>
+              ${d.name} · ${d.model}</option>`)}
+          </select></label>` : nothing}
+        <label>${t("debug_model_code")}
+          <input id="model" maxlength="8" spellcheck="false" .value=${this._model}
+            ?disabled=${busy} @input=${e=>this._editModel("_model", e.target.value)}>
+        </label>
+        <label>${t("debug_model_type")}
+          <input id="model-type" spellcheck="false" .value=${this._modelType}
+            ?disabled=${busy} @input=${e=>this._editModel("_modelType", e.target.value)}>
+        </label>
+        <button id="inspect" type="submit" class="primary" ?disabled=${!this._entry || !valid || busy}>
+          <ha-icon icon="mdi:cloud-search-outline"></ha-icon>${t(busy?"debug_loading":"debug_inspect")}
+        </button>
+      </form>
       ${this._modelResult ? html`<div id="model-result" class="result" role="status"><div class="body-head"><h3>${this._modelResult.model}</h3>${this._copy(this._modelResult)}</div>
-        <p class="help">${this._date(this._modelResult.queried_at)}</p><pre>${json(this._modelResult.profile)}</pre>${this._values(this._modelResult.profile)}
+        <p class="help">${this._date(this._modelResult.queried_at)} · ${t("debug_catalog_note")}</p><pre>${json(this._modelResult.profile)}</pre>${this._values(this._modelResult.profile)}
         <button id="open-model-exchange" @click=${()=>{this._view="journal";this._transport="";this._direction="";this._level="";
-          this._deviceRef="";this._search=this._modelResult.model;this._openedModel=this._modelResult.model;}}>${t("debug_open_exchange")}</button></div>` : nothing}
+          this._deviceRef="";this._snapshot=null;this._search=this._modelResult.model;this._openedModel=this._modelResult.model;}}>${t("debug_open_exchange")}</button></div>` : nothing}
     </section>`;
   }
   render() {
@@ -457,31 +556,16 @@ class HolabrainDebugPanel extends LitElement {
             if (this._view === key) return;
             this._view = key;
             if (key === "requests") openRequests(this);
-          }}><ha-icon icon=${icon}></ha-icon>${t(label)}</button>`)}
-      <span class="recording ${capture?.active?"active":""}" role="status">${t("debug_recording")}:
-        ${capture?.active?`${t("debug_on")} ${this._date(capture.expires_at)}`:t("debug_off")}</span>
-    </div>
-    <div ?hidden=${this._view!=="journal" && this._view!=="profile"}>
-      <div class="row scope">
-      <label>${t("debug_device")}<select id="device" .value=${this._deviceRef} @change=${e=>{
-        this._deviceRef=e.target.value; this._snapshot=null;
-        if(this._device){this._model=this._device.model;this._modelType=this._device.device_type;}
-      }}><option value="">${t("debug_all_devices")}</option>
-        ${(this._info?.devices || []).map(device=>html`<option value=${device.device_ref}>${device.name} (${device.model})</option>`)}</select></label>
-      <button id="snapshot-a" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("a")}>${t("debug_snapshot_a")}</button>
-      <button id="snapshot-b" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("b")}>${t("debug_snapshot_b")}</button></div>
-      ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
-        <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
-        <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>
-        <span>${this._date(this._device.freshness?.last_status_at)}</span></div>`:nothing}
-      ${this._snapshot?html`<p role="status">${t("debug_snapshot_saved")}: ${this._snapshot.slot.toUpperCase()} — ${this._date(this._snapshot.captured_at)}</p>`:nothing}
+          }}><ha-icon icon=${icon}></ha-icon>${t(label)}
+          ${key==="journal" && capture?.active ? html`<span class="record-dot" role="img"
+            aria-label=${t("debug_active")} title=${t("debug_active")}></span>` : nothing}</button>`)}
     </div>
     ${this._error || this._pollError ? html`<div class="error" role="alert">${this._error || this._pollError}</div>` : nothing}
     <div ?hidden=${this._view!=="entities"}><slot></slot></div>
     <div ?hidden=${this._view!=="journal"}>${this._journal()}</div>
     ${this._view==="requests" ? requestBuilder(this) : nothing}
     <div class="stack" ?hidden=${this._view!=="mqtt"}>${this._mqtt()}</div>
-    <div class="stack" ?hidden=${this._view!=="profile"}>${this._inspector()}</div>`;
+    <div ?hidden=${this._view!=="profile"}>${this._inspector()}</div>`;
   }
 }
 
