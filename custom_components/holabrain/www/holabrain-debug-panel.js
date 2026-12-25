@@ -295,7 +295,7 @@ class HolabrainDebugPanel extends LitElement {
         <button id="export-journal" ?disabled=${!this._entry || this._busy.export} @click=${()=>this._export()}>${t("debug_export")}</button>
         <button id="pause-scroll" aria-pressed=${String(this._paused)} @click=${()=>this._paused=!this._paused}>${t(this._paused?"debug_resume_scroll":"debug_pause_scroll")}</button></div>
       <div class="filters"><label class="search">${t("debug_search")}<input id="search" type="search" .value=${this._search} @input=${e=>this._search=e.target.value}></label>
-        ${[["transport",["http","mqtt"]],["direction",["in","out","internal"]],["level",["debug","error"]]].map(([key,values])=>html`
+        ${[["transport",["http","mqtt","sse"]],["direction",["in","out","internal"]],["level",["debug","error"]]].map(([key,values])=>html`
           <label>${t(`debug_${key}`)}<select id=${`${key}-filter`} .value=${this[`_${key}`]} @change=${e=>this[`_${key}`]=e.target.value}>
             <option value="">${t("debug_all")}</option>${values.map(value=>html`<option value=${value}>${value}</option>`)}</select></label>`)}</div>
       <div class="meta"><span>${t("debug_events")}: ${this._events.length}/1000</span><span>${t("debug_dropped")}: ${this._info?.journal?.dropped || 0}</span></div>
@@ -304,7 +304,7 @@ class HolabrainDebugPanel extends LitElement {
         const first = group.events.find(e=>e.kind==="request") || group.events[0];
         const pair = !!first.exchange_id, open = !!this._expanded[group.id] || (this._openedModel && first.model===this._openedModel);
         return html`<details class=${pair?"exchange":"event"} ?open=${open} @toggle=${e=>this._toggle(group.id,e.target.open)}>
-          <summary><span class="event-line"><time>${this._date(first.at)}</time>${first.transport.toUpperCase()} ${pair?t("debug_exchange"):first.kind}
+          <summary><span class="event-line"><time>${this._date(first.at)}</time>${first.transport.toUpperCase()} ${pair?t("debug_exchange"):first.transport==="sse"?t(`debug_${first.kind}`):first.kind}
             ${first.model || ""}</span><span class="target">${first.path || first.topic || ""}</span></summary>
           ${open ? html`<div class="details pair">${pair ? html`${this._body(group.events.find(e=>e.kind==="request"))}${this._body(group.events.find(e=>e.kind!=="request"))}` : this._body(first)}</div>` : nothing}
         </details>`;
@@ -363,7 +363,15 @@ class HolabrainDebugPanel extends LitElement {
           <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span>
           ${status.mqtt ? html`<span id="mqtt-subscriptions">${t("debug_subscriptions")}: ${status.mqtt.subscriptions.acknowledged}/${status.mqtt.subscriptions.requested}
             (${t("debug_pending")}: ${status.mqtt.subscriptions.pending}, ${t("debug_rejected")}: ${status.mqtt.subscriptions.rejected})</span>
-            <span id="mqtt-messages">${t("debug_mqtt_messages")}: ${status.mqtt.messages_received}</span>` : ""}</div>` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
+            <span id="mqtt-messages">${t("debug_mqtt_messages")}: ${status.mqtt.messages_received}</span>` : ""}</div>
+        ${status.sse ? html`<strong id="sse-status" class=${status.sse.connected?"ok":status.sse.state==="retry"?"bad":""}>
+          SSE: ${t(`debug_sse_${status.sse.state}`)}</strong>
+          ${status.sse.state!=="off" ? html`<div class="meta">
+            <span id="sse-messages">${t("debug_sse_messages")}: ${status.sse.accepted}/${status.sse.received} (${t("debug_rejected")}: ${status.sse.rejected})</span>
+            <span>${t("debug_sse_last")}: ${this._date(status.sse.last_event)}</span>
+            <span>Heartbeat: ${this._date(status.sse.last_heartbeat)}</span>
+            <span>${t("debug_sse_confirm")}: ${status.sse.confirmations}</span>
+          </div>` : nothing}` : nothing}` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
       ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
         <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
         <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>

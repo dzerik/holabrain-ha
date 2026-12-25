@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-StateSource = Literal["http", "mqtt", "optimistic"]
-OnlineSource = Literal["http", "http_default", "mqtt", "optimistic"]
+StateSource = Literal["http", "mqtt", "sse", "optimistic"]
+OnlineSource = Literal["http", "http_default", "mqtt", "sse", "optimistic"]
 PushChannel = Literal["dev", "hbt", "will"]
 
 
@@ -29,7 +29,7 @@ class FrameReceipt:
 
 @dataclass(frozen=True, slots=True)
 class OnlineObservation:
-    source: Literal["http", "mqtt"]
+    source: Literal["http", "mqtt", "sse"]
     value: bool
     received_at: datetime
 
@@ -44,6 +44,7 @@ class OnlineObservation:
 @dataclass(slots=True)
 class _DeviceFreshness:
     last_poll_at: datetime | None = None
+    last_sse_at: datetime | None = None
     last_status_frame: FrameReceipt | None = None
     state_source: StateSource | None = None
     online_source: OnlineSource | None = None
@@ -51,7 +52,7 @@ class _DeviceFreshness:
     last_explicit_online: OnlineObservation | None = None
 
     def observe_online(
-        self, source: Literal["http", "mqtt"], received_at: datetime, value: bool
+        self, source: Literal["http", "mqtt", "sse"], received_at: datetime, value: bool
     ) -> None:
         previous = self.last_explicit_online
         if previous is None or received_at >= previous.received_at:
@@ -72,6 +73,16 @@ class Freshness:
         info.last_poll_at = received_at
         if explicit_online is not None:
             info.observe_online("http", received_at, explicit_online)
+
+    def record_sse(
+        self, thing_code: str, at: datetime, *, status: bool, online: bool | None
+    ) -> None:
+        """Keep SSE separate from evidence of autonomous MQTT delivery."""
+        info = self._devices.setdefault(thing_code, _DeviceFreshness())
+        if status and (info.last_sse_at is None or at >= info.last_sse_at):
+            info.last_sse_at = at
+        if online is not None:
+            info.observe_online("sse", at, online)
 
     def apply_state(
         self,
@@ -114,10 +125,12 @@ class Freshness:
         frame = info.last_status_frame
         explicit = info.last_explicit_online
         push_at = frame.received_at if frame else None
-        status_at = max((at for at in (info.last_poll_at, push_at) if at is not None), default=None)
+        times = (info.last_poll_at, push_at, info.last_sse_at)
+        status_at = max((at for at in times if at is not None), default=None)
         return {
             "last_status_at": _isoformat(status_at),
             "last_poll_at": _isoformat(info.last_poll_at),
+            "last_sse_at": _isoformat(info.last_sse_at),
             "last_status_push_at": _isoformat(push_at),
             "last_status_frame": frame.export() if frame else None,
             "state_source": info.state_source,

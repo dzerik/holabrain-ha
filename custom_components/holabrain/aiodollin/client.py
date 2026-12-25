@@ -22,6 +22,7 @@ from .auth.store import TokenStore
 from .const import DEFAULT_REGION, MQTT_CHANNELS, MQTT_TOPIC_TEMPLATE
 from .trace import TraceSink
 from .transport.http import HttpTransport
+from .transport.sse import SseChannel
 
 
 class DollinClient:
@@ -39,6 +40,7 @@ class DollinClient:
         self.binding = BindingApi(auth)
         self.statistics = StatisticsApi(auth)
         self.catalog = CatalogApi(auth)
+        self.sse = SseChannel(transport, auth)
 
     async def _async_status(self, thing_code: str) -> dict[str, Any]:
         """Status snapshot used by the presence-based capability resolver."""

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Receive device status and availability over the HolaBrain SSE stream for verified
+  EU accounts in exclusive mode. HTTP polling stays on its existing schedule and
+  MQTT continues to operate independently. The admin debug panel shows SSE health,
+  counts and decoded device events with a separate transport filter.
+
 ## [0.27.1] - 2026-12-25
 
 ### Added

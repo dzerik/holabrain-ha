@@ -413,7 +413,7 @@ copy controls for entity IDs and cloud values. Tabs and controls support the key
 loading, errors and pending commands are shown explicitly. Small transitions respect
 the system's reduced-motion preference.
 
-Administrators also see **Debug**: connection/freshness information, a bounded HTTP/MQTT
+The **Debug** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
 journal, paired request/response bodies, model inspection, snapshots A/B and a manual
 MQTT console with known or custom topics. Copy a whole sanitized response or individual
 values. Capture is off until explicitly started; inspecting a model or sending a message
@@ -461,10 +461,15 @@ Full explanation, including the "use a separate account" workaround:
 
 ## How status arrives
 
-Each appliance is subscribed to over a cloud push channel (MQTT with its own client
-certificate). Incoming status values update Home Assistant without waiting for a poll.
+In exclusive mode the integration opens one Server-Sent Events (SSE) stream per account
+when the cloud reports the verified EU endpoint. It uses the active session and leaves
+the cloud push setting unchanged. Device status and availability can update entities
+immediately. A status often follows an HTTP read, so SSE leaves the polling timer intact.
+Switching to cooperative mode closes this account stream.
+
+MQTT subscriptions use their own client certificate and work in both modes.
 The 60-second fallback poll in exclusive mode is skipped only while every appliance has
-delivered a non-retained status message within the last 20 minutes. Heartbeats, online/offline
+delivered a non-retained MQTT status message within the last 20 minutes. Heartbeats, online/offline
 events and broker keepalives do not prove that values are current and cannot extend that
 window. Cooperative mode still leaves scheduled cloud polling off.
 

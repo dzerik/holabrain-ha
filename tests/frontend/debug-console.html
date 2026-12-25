@@ -42,6 +42,8 @@ function backend() {
        exchange_id: "pair-demo", model: "MODEL001", path: "/v1/product/function/dict/get",
        body_format: "json", body: {model: "MODEL001"}, level: "debug"},
       {id: 3, at: "2026-01-01T10:00:02Z", transport: "mqtt", kind: "pingresp", direction: "in", level: "debug"},
+      {id: 4, at: "2026-01-01T10:00:03Z", transport: "sse", kind: "status", direction: "in",
+       body_format: "json", body: {query: {realTemp: 29}}, level: "debug"},
     ];
   }
   const response = (data) => {
@@ -52,7 +54,9 @@ function backend() {
       dropped: 0, reset: !!data.generation && data.generation !== state.generation};
     if (data.export) return {journal};
     return {entries, capture: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null},
-      status: {mqtt_connected: state.connected, mode: "cooperative", last_push: null,
+      status: {mqtt_connected: state.connected, mode: "exclusive", last_push: null,
+        sse: {state: "connected", connected: true, accepted: 1, received: 2, rejected: 1,
+          last_event: "2026-01-01T10:00:03Z", last_heartbeat: null, confirmations: 1},
         mqtt: {subscriptions: {requested: 3, acknowledged: 3, pending: 0, rejected: 0}, messages_received: 0},
         last_frame: null, certificate: {expires_at: "2030-01-01T10:00:00Z"}},
       devices: [{device_id: `device-${suffix}`, device_ref: `appliance-demo-${suffix}`,
@@ -132,11 +136,19 @@ window.runDebugChecks = async () => {
   assert(!element("retain").checked && element("qos").value === "0", "Safe publish defaults");
   assert(element("mqtt-subscriptions").textContent.includes("3/3"), "Broker acknowledgements are visible");
   assert(element("mqtt-messages").textContent.includes(": 0"), "Connected without incoming messages is explicit");
+  assert(element("sse-status")?.textContent.includes("Connected"), "SSE readiness is separate");
+  assert(element("sse-messages")?.textContent.includes("1/2"), "SSE applied and received counts");
+  await edit("transport-filter", "sse", "change");
+  const sse = root.querySelector(".event");
+  assert(sse?.textContent.includes("SSE") && !root.querySelector(".exchange"), "Filter SSE alone");
+  sse.open = true;
+  await until(() => sse.textContent.includes("realTemp"), "Decoded SSE payload visible");
+  await edit("transport-filter", "", "change");
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const copied = [];
   Object.defineProperty(navigator, "clipboard", {configurable: true,
     value: {writeText: async value => copied.push(value)}});
-  root.querySelector("holabrain-copy-button").shadowRoot.querySelector("button").click();
+  root.querySelector(".stack holabrain-copy-button").shadowRoot.querySelector("button").click();
   await until(() => copied[0] === "demo/a/dev", "Known cloud topic copies exactly");
   checks.push("admin tab, cached bootstrap, no automatic model requests, QoS/retain defaults");
 
@@ -158,7 +170,7 @@ window.runDebugChecks = async () => {
   await until(() => exchange.textContent.includes('"code"'), "Expanded bodies are rendered");
   assert(exchange.textContent.includes("MODEL001") && exchange.textContent.includes('"code"'), "Out-of-order request and response are paired");
   checks.push("capture start, scroll pause, paired request/response bodies");
-  const control = root.querySelector(".event");
+  const control = [...root.querySelectorAll(".event")].find(event => event.textContent.includes("MQTT"));
   control.open = true;
   await until(() => control.textContent.includes("MQTT control packet has no body."),
     "A bodyless keepalive is identified as a control packet");

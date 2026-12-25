@@ -186,7 +186,7 @@ def sanitize_trace(event: TraceEvent) -> dict[str, Any]:
         result["device_ref"] = pseudonym(event.resource_id)
     if event.model and re.fullmatch(r"[A-Z0-9]{8}", event.model):
         result["model"] = event.model
-    allowed = event.transport == "mqtt" or (
+    allowed = event.transport in ("mqtt", "sse") or (
         event.transport == "http" and body_trace_allowed(event.path or "")
     )
     if event.data is not None and allowed:

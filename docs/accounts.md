@@ -29,16 +29,20 @@ instead of deciding for you. The account device carries a **Exclusive mode** swi
 **Refresh now** button.
 
 **Cooperative (the default).** The integration never spends an account request on its own
-initiative. Status comes from the push channel, which uses its own certificate and does not
-touch the session; consumption figures are fetched once at start-up and then only when you
-ask. The mobile app keeps working normally. The cost is that if the push channel dies
-quietly, nothing notices until you press **Refresh now** — the integration will not start
-competing to find out.
+initiative. The SSE stream stays closed. MQTT uses its own certificate and can deliver
+status without touching the account session. Consumption figures are fetched once at
+start-up and then only when you ask. The mobile app keeps working normally. If MQTT stops
+delivering status, press **Refresh now** to request a fresh reading.
 
-**Exclusive.** Home Assistant behaves as the primary client: it polls when push is silent,
-re-reads the consumption figures after every wash, and reclaims the session when something
+**Exclusive.** Home Assistant acts as the primary client. It polls when MQTT status is
+stale, re-reads consumption figures after every wash and reclaims the session when something
 else takes it. Expect the mobile app to be signed out repeatedly. Choose this if Home
 Assistant is where you actually control the appliances.
+
+On supported EU accounts, an SSE stream also listens for device updates. It uses the
+current session and waits for normal account operations to replace a rejected session.
+SSE status can follow a read initiated by Home Assistant, so receiving one leaves the
+HTTP schedule unchanged. Returning to cooperative mode stops the stream and its retries.
 
 Your own actions are never withheld in either mode. Sending a command, pressing **Refresh
 now**, scanning for appliances — all of those work the same either way, because the point of
