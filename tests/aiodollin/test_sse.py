@@ -237,6 +237,7 @@ async def test_resume_only_from_applied_status_and_reject_duplicate(monkeypatch)
             async with asyncio.timeout(1):
                 await feed.idle.wait()
             assert offsets == ["0", "13"]
+            assert client.sse.diagnostics()["last_disconnect"] == "eof"
             assert received == ["29", "26"]
             assert client.sse.diagnostics()["duplicates"] == 1
             assert client.sse.diagnostics()["rejected"] == 2
@@ -330,6 +331,48 @@ async def test_cursor_is_not_a_sequence_number_for_device_state(monkeypatch):
             assert client.sse.diagnostics()["duplicates"] == 1
             assert client.sse.diagnostics()["stale"] == 1
             assert client.sse.diagnostics()["accepted_below_cursor"] == 2
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (TimeoutError("secret-url"), "heartbeat_timeout"),
+        (httpx.ReadError("secret-url"), "network"),
+        (ValueError("secret-url"), "protocol"),
+    ],
+)
+async def test_disconnect_reason_survives_retry_without_session_data(monkeypatch, error, reason):
+    from custom_components.holabrain.aiodollin.transport import sse
+
+    monkeypatch.setattr(sse, "_RETRY_SECONDS", 0.01)
+    feed = Feed(ACK)
+    attempts = 0
+
+    async def connect(self, wire, session, receive):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            self._state = "connected"
+            raise error
+        feed.idle.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(sse.SseChannel, "_connect", connect)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(area)) as http:
+        client = DollinClient.create(http, InMemoryTokenStore(SESSION))
+        task = asyncio.create_task(
+            client.sse.async_run(lambda _: True, transport=httpx.MockTransport(area))
+        )
+        try:
+            async with asyncio.timeout(1):
+                await feed.idle.wait()
+            stats = client.sse.diagnostics()
+            assert stats["last_disconnect"] == reason
+            assert stats["errors"] == 1
+            assert "secret-url" not in repr(stats)
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)

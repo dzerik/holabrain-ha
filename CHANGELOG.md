@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Report why the last SSE connection ended, including missed heartbeats, closed
+  streams and session loss, without exposing request URLs or exception text.
+
 ## [0.28.2] - 2026-12-25
 
 ### Added
