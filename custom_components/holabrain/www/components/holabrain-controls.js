@@ -34,6 +34,13 @@ const rowStyles = css`
     min-height: 44px;
     padding: 4px 0;
   }
+  @media (hover: hover) and (pointer: fine) {
+    holabrain-copy-button { opacity: 0; transition: opacity 140ms; }
+    .row:hover holabrain-copy-button, .row:focus-within holabrain-copy-button { opacity: 1; }
+  }
+  .row select { min-width: 0; width: var(--hb-select-width, auto); }
+  :host .row { flex-wrap: nowrap; }
+  :host(holabrain-number-row) .row { flex-wrap: wrap; }
   .row + .row {
     border-top: 1px solid var(--divider-color, #e0e0e0);
   }
@@ -209,9 +216,11 @@ class HolabrainNumberRow extends RowBase {
         .row {
           flex-wrap: wrap;
         }
-        input[type="range"] {
-          flex: 1 1 160px;
-          min-width: 120px;
+        :host { container-type: inline-size; }
+        input[type="range"] { flex: 0 1 39%; min-width: 100px; }
+        @container (max-width: 385px) {
+          .row { gap: 2px 8px; }
+          input[type="range"] { flex-basis: 100%; margin: 0 0 5px; }
         }
       `,
       mobileBase,
@@ -267,7 +276,14 @@ class HolabrainNumberRow extends RowBase {
 
 class HolabrainSelectRow extends RowBase {
   static get styles() {
-    return [surfaces, controls, rowStyles, mobileBase];
+    return [surfaces, controls, rowStyles, mobileBase, css`
+      :host { container-type:inline-size; }
+      @container (max-width: 385px) {
+        .row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 6px; }
+        .row .label { grid-column:1/-1; min-height:32px; }
+        .row select { width:100%; max-width:100%; }
+      }
+    `];
   }
 
   render() {
@@ -302,6 +318,10 @@ class HolabrainSelectRow extends RowBase {
 }
 
 class HolabrainStateRow extends RowBase {
+  static get properties() {
+    return { ...super.properties, stateLabel: {type: String} };
+  }
+
   static get styles() {
     return [
       surfaces,
@@ -325,7 +345,7 @@ class HolabrainStateRow extends RowBase {
       <div class="row ${this._available ? "" : "unavailable"}">
         <button class="label" @click=${this._moreInfo}>${this._name}</button>
         <span class="value ${problem ? "problem" : ""}">
-          ${formatState(this.hass, this.entityId)}
+          ${this.stateLabel || formatState(this.hass, this.entityId)}
         </span>
         <holabrain-copy-button .value=${stateObj.state} .hass=${this.hass}></holabrain-copy-button>
       </div>

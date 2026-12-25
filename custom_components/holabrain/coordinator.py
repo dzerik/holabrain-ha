@@ -74,6 +74,7 @@ from .aiodollin.dto.state import parse_online, push_fields
 from .aiodollin.exceptions import MqttPublishError
 from .aiodollin.trace import TraceEvent
 from .aiodollin.transport.mqtt import MqttClient, MqttFrame
+from .aiodollin.transport.sse import SseUpdate
 from .aiodollin.transport.ssl import build_client_ssl_context
 from .conditions import resolve_state
 from .const import (
@@ -116,7 +117,7 @@ class _OrderedState:
         attributes: dict[str, Any],
         online: bool | None,
         at: datetime,
-        source: Literal["mqtt", "optimistic"],
+        source: Literal["mqtt", "sse", "optimistic"],
         *,
         latest_source: bool,
         fill_missing: bool,
@@ -254,6 +255,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.freshness = Freshness()
         self._published: dict[str, _OrderedState] = {}
         self._exclusive_tasks: set[asyncio.Task[Any]] = set()
+        self._sse_generation: object | None = None
         self._active_polls: dict[object, dict[str, _OrderedState]] = {}
         self._mqtt: MqttClient | None = None
         self._mqtt_generation: object | None = None
@@ -507,7 +509,42 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         task.add_done_callback(self._exclusive_tasks.discard)
         return task
 
+    def _start_sse(self) -> None:
+        """Only the account owner may open a session-backed event stream."""
+        if self._closed or self.mode != MODE_EXCLUSIVE or self._sse_generation is not None:
+            return
+        generation = self._sse_generation = object()
+
+        @callback
+        def receive(update: SseUpdate) -> bool:
+            if (
+                self._closed
+                or self.mode != MODE_EXCLUSIVE
+                or self._sse_generation is not generation
+                or update.thing_code not in self.devices
+            ):
+                return False
+            now = dt_util.utcnow()
+            self.freshness.record_sse(
+                update.thing_code, now, status=bool(update.fields.keys() - {"online"}),
+                online=update.online,
+            )
+            self._apply_delta(update.thing_code, now, update.fields, update.online, "sse")
+            self._emit_debug(TraceEvent(
+                now, "sse", "status" if update.fields else "availability", "in",
+                resource_id=update.thing_code, data=json.dumps(update.body).encode(),
+            ))
+            return True
+
+        # A long-lived stream must not block Home Assistant startup or shutdown.
+        task = self.hass.async_create_background_task(
+            self._client.sse.async_run(receive), "HolaBrain SSE", eager_start=False,
+        )
+        self._exclusive_tasks.add(task)
+        task.add_done_callback(self._exclusive_tasks.discard)
+
     def _cancel_exclusive_tasks(self) -> tuple[asyncio.Task[Any], ...]:
+        self._sse_generation = None
         tasks = tuple(self._exclusive_tasks)
         for task in tasks:
             task.cancel()
@@ -579,6 +616,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             # Taking over means answering for the data straight away rather than waiting
             # for the next tick to notice the mode changed.
             await self.async_refresh_now()
+            self._start_sse()
         else:
             self.async_update_listeners()
 
@@ -723,6 +761,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self._published[code] = result
             result.record_sources(self.freshness)
         self._absorb_status_fields(states)
+        if setup:
+            self._start_sse()
         return states
 
     async def _async_poll_devices(
@@ -1235,7 +1275,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         at: datetime,
         fields: dict[str, Any],
         online: bool | None,
-        source: Literal["mqtt", "optimistic"],
+        source: Literal["mqtt", "sse", "optimistic"],
         *,
         latest_source: bool = True,
         fill_missing: bool = False,
@@ -1256,10 +1296,17 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 published.record_sources(self.freshness)
                 updated = published.state
                 if updated is not before:
-                    if source == "mqtt":
+                    if source in ("mqtt", "sse"):
                         self._absorb_status_fields({thing_code: updated})
-                    self.async_set_updated_data({**self.data, thing_code: updated})
-                    if source == "mqtt":
+                    data = {**self.data, thing_code: updated}
+                    if source == "sse":
+                        # async_set_updated_data resets the HTTP timer and marks a failed
+                        # poll healthy. SSE often follows our own query and proves neither.
+                        self.data = data
+                        self.async_update_listeners()
+                    else:
+                        self.async_set_updated_data(data)
+                    if source in ("mqtt", "sse"):
                         self._note_snapshot_trigger(thing_code, before, updated)
         if source == "mqtt" and thing_code in self._published:
             self._async_fetch_consumption_once()

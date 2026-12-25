@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-25
+
+### Added
+
+- Receive device status and availability over the HolaBrain SSE stream for verified
+  EU accounts in exclusive mode. HTTP polling stays on its existing schedule and
+  MQTT continues to operate independently. Diagnostics shows SSE health, counts
+  and decoded device events with a separate transport filter for administrators.
+
+### Changed
+
+- The Devices tab counts appliances only. The panel header holds the refresh and
+  exclusive mode controls. Dishwasher controls group the programme, wash zone and
+  options together, with supplies alongside on wide screens.
+- Diagnostics now includes entity search and, for administrators, the event journal,
+  MQTT console, appliance snapshots and model lookup. Expand the SSE and MQTT
+  summaries to inspect connection details.
+
+### Fixed
+
+- Accept new appliance events even when the stream ID is lower than a previous
+  acknowledgement. The reader now tracks duplicate frames and stale data separately.
+
 ## [0.27.1] - 2026-12-25
 
 ### Added
@@ -709,7 +732,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...HEAD
+[0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1
 [0.26.7]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...v0.26.7
 [0.26.4]: https://github.com/dzerik/holabrain-ha/compare/v0.26.2...v0.26.4

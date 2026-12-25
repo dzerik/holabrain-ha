@@ -36,6 +36,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
       _scanning: { type: Boolean, state: true },
       _entitySearch: { type: String, state: true },
       _entityDevice: { type: String, state: true },
+      _diagnosticEntry: { type: String, state: true },
     };
   }
 
@@ -48,6 +49,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
     this._scanning = false;
     this._entitySearch = "";
     this._entityDevice = "";
+    this._diagnosticEntry = "";
   }
 
   updated(changed) {
@@ -93,24 +95,37 @@ class HolabrainPanel extends HolabrainDeviceBase {
         font-family: var(--paper-font-body1_-_font-family, "Roboto", sans-serif);
         color: var(--primary-text-color); background: var(--primary-background-color); }
       * { box-sizing: border-box; }
-      .shell { max-width: 1440px; margin: 0 auto; }
-      .top { padding: 28px 24px 0; }
-      .header { display: flex; align-items: center; gap: 20px; margin-bottom: 24px; }
-      .heading { min-width: 0; flex: 1; }
-      .title-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
-      h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.5px; }
-      .subtitle { margin: 7px 0 0; color: var(--hb-muted); font-size: 14px; line-height: 1.5; }
-      .version { color: var(--hb-muted); font-size: 12px; }
-      .scan-btn { flex: 0 0 auto; }
+      .shell { max-width: 1240px; margin: 0 auto; }
+      .top { padding: 24px 24px 0; }
+      .header, .brand, .account-tools, .account, .mode {
+        display: flex; align-items: center; gap: 12px; min-width: 0;
+      }
+      .header { margin-bottom: 12px; justify-content: space-between; flex-wrap: wrap; }
+      .brand { gap: 9px; }
+      h1 { font-size: 24px; font-weight: 650; letter-spacing: -.6px; margin: 0; }
+      .version { color: var(--hb-muted); font: 12px ui-monospace, monospace; }
+      .account-tools { flex-wrap: wrap; gap: 6px 16px; margin-left: auto; }
+      .account { flex-wrap: wrap; gap: 8px 18px; }
+      .account-name { font-size: 13px; overflow-wrap: anywhere; }
+      .mode { background: none; border: 0; padding: 6px 0; font-weight: 400; gap: 9px; }
+      .mode-track { display: flex; align-items: center; flex: none; padding: 3px; width: 36px;
+        height: 22px; border-radius: 12px; background: var(--hb-muted); }
+      .mode-track::after { content: ""; height: 16px; width: 16px; background: white;
+        border-radius: 50%; transition: transform 160ms ease-out; }
+      .mode[aria-checked=true] .mode-track { background: var(--hb-accent); }
+      .mode[aria-checked=true] .mode-track::after { transform: translateX(14px); }
+      .header ha-icon, .tab ha-icon { --mdc-icon-size: 18px; }
+      .header button { font-size: 13px; min-height: 38px; }
+      .scan-btn { flex: none; }
       .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--divider-color, #dce1e6);
         overflow-x: auto; scrollbar-width: thin; }
       .tab { flex: 0 0 auto; min-height: 48px; margin: 0; padding: 10px 2px;
         border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none;
         color: var(--hb-muted); font-size: 14px; font-weight: 500; white-space: nowrap; }
       .tab.active { color: var(--hb-accent); border-bottom-color: var(--hb-accent); }
-      .content { padding: 24px; min-width: 0; }
+      .content { padding: 20px 24px 32px; min-width: 0; }
       .chips { margin-bottom: 20px; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 490px), 1fr));
         gap: 20px; align-items: start; }
       .grid > * { min-width: 0; }
       .empty, .notice { padding: 32px 24px; text-align: center; color: var(--hb-muted); }
@@ -121,7 +136,8 @@ class HolabrainPanel extends HolabrainDeviceBase {
       .toolbar input, .toolbar select { width: 100%; min-height: 42px; font: inherit;
         color: var(--primary-text-color); background: var(--card-background-color, white);
         border: 1px solid var(--divider-color, #dce1e6); border-radius: 8px; padding: 9px 12px; }
-      .toolbar select { min-width: 180px; }
+      .toolbar select { min-width: 0; max-width: 100%; }
+      .toolbar label:not(.search-field) { flex: 0 1 320px; min-width: 0; }
       table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
       th { text-align: left; color: var(--hb-muted); font-size: 12px; font-weight: 500;
         background: var(--secondary-background-color, #f8f9fa); }
@@ -156,18 +172,26 @@ class HolabrainPanel extends HolabrainDeviceBase {
       @media (max-width: 768px) {
         .top { padding: 20px 16px 0; }
         .content { padding: 16px; }
-        .header { align-items: start; gap: 12px; margin-bottom: 18px; }
-        h1 { font-size: 24px; }
-        .subtitle { font-size: 13px; }
+        .header { gap: 6px 12px; margin-bottom: 8px; }
+        .brand { order: 0; }
+        .account-tools { order: 2; flex: 1 0 100%; }
+        .account { flex: 1 1 100%; justify-content: space-between; }
+        .header button { min-height: 44px; }
+        .scan-btn, .refresh-btn { border: 0; background: none; padding: 4px; }
+        .header .mode { font-size: 13px; }
+        h1 { font-size: 22px; }
         .tabs { gap: 20px; }
         .grid { grid-template-columns: 1fr; gap: 16px; }
         .toolbar { gap: 12px; }
-        .toolbar label { width: 100%; }
+        .toolbar label, .toolbar label:not(.search-field) { width: 100%; flex-basis: 100%; }
       }
       @media (max-width: 560px) {
         .header { flex-wrap: wrap; }
-        .heading { flex-basis: calc(100% - 24px); }
-        .scan-btn { min-height: 40px; }
+        .header .scan-btn { font-size: 12px; }
+        .account-name { flex-basis: 100%; }
+        .account { gap: 4px; }
+        .header .mode, .header .refresh-btn { font-size: 12px; }
+        .brand { gap: 6px; }
         .device-column { display: none; }
         .mobile-device { display: block; margin-top: 2px; color: var(--hb-muted); font-size: 11px; }
         .state-column { width: 31%; }
@@ -180,7 +204,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
   }
 
   _onDevicesChanged(devices) {
-    if (this._filter && !devices.some((device) => device.id === this._filter)) {
+    if (this._filter && !devices.some((device) => !device.accountOnly && device.id === this._filter)) {
       this._filter = "";
     }
     if (this._entityDevice && !devices.some((device) => device.id === this._entityDevice)) {
@@ -188,13 +212,46 @@ class HolabrainPanel extends HolabrainDeviceBase {
     }
   }
 
+  get _appliances() {
+    return this.devices.filter(device => !device.accountOnly);
+  }
+
   get _visibleDevices() {
-    if (!this._filter) return this.devices;
-    return this.devices.filter((device) => device.id === this._filter);
+    return this._appliances.filter(device => !this._filter || device.id === this._filter);
+  }
+
+  _accountTools() {
+    const accounts = this.devices.filter(device => device.accountOnly);
+    if (!accounts.length) return nothing;
+    const t = this.t;
+    return html`<div class="account-tools">
+      ${accounts.map(account => {
+        const mode = this.stateOf("exclusive_mode", account);
+        const refresh = this.stateObj("refresh_now", account);
+        const extra = account.visibleEntityIds.filter(id => id !== account.roles.refresh_now && id !== account.roles.exclusive_mode);
+        return html`<div class="account" role="group" aria-label=${account.name}>
+          ${accounts.length > 1 ? html`<span class="account-name">${account.name}</span>` : nothing}
+          ${extra.map(id => html`<button @click=${() => this.moreInfo(id)}>
+            ${entityLabel(this.hass, id, account.name)}</button>`)}
+          ${account.roles.exclusive_mode ? html`
+            <button type="button" class="mode" role="switch" aria-checked=${String(mode === "on")}
+              title=${t("mode_hint")} ?disabled=${!["on","off"].includes(mode) || this._serviceBusy}
+              @click=${() => this.toggleRole("exclusive_mode", account)}>
+              ${t("exclusive_label")}<span class="mode-track" aria-hidden="true"></span>
+            </button>` : nothing}
+          ${refresh ? html`
+            <button type="button" class="refresh-btn" data-refresh
+              ?disabled=${this._serviceBusy || refresh.state === "unavailable"}
+              @click=${() => this.callService("button","press",{entity_id: account.roles.refresh_now})}>
+              <ha-icon icon="mdi:refresh"></ha-icon>${t("refresh_label")}
+            </button>` : nothing}
+        </div>`;
+      })}
+    </div>`;
   }
 
   _renderChips() {
-    const devices = this.devices;
+    const devices = this._appliances;
     if (devices.length < 2) return nothing;
     const t = this.t;
     return html`
@@ -209,6 +266,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
         ${devices.map(
           (device) => html`<button
             class="chip ${this._filter === device.id ? "active" : ""}"
+            aria-pressed=${String(this._filter === device.id)}
             @click=${() => (this._filter = device.id)}
           >
             ${device.name}
@@ -222,7 +280,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
     const t = this.t;
     if (this.registryLoading) return this._renderRegistryState();
     if (this.registryError) return this._renderRegistryState();
-    if (!this.devices.length) {
+    if (!this._appliances.length) {
       return html`<div class="empty">
         <p>${t("no_devices")}</p>
         <p class="muted">${t("no_devices_hint")}</p>
@@ -245,8 +303,11 @@ class HolabrainPanel extends HolabrainDeviceBase {
     const t = this.t;
     if (this.registryLoading || this.registryError) return this._renderRegistryState();
     const rows = [];
+    const scope = this.hass?.user?.is_admin && this._diagnosticEntry;
+    const devices = this.devices.filter(device =>
+      !scope || !device.configEntries.length || device.configEntries.includes(scope));
     const query = this._entitySearch.trim().toLocaleLowerCase();
-    for (const device of this.devices) {
+    for (const device of devices) {
       if (this._entityDevice && device.id !== this._entityDevice) continue;
       for (const entityId of device.entityIds) {
         const name = entityLabel(this.hass, entityId, device.name);
@@ -268,7 +329,7 @@ class HolabrainPanel extends HolabrainDeviceBase {
           <select .value=${this._entityDevice}
             @change=${event => (this._entityDevice = event.target.value)}>
             <option value="">${t("all_devices")}</option>
-            ${this.devices.map(device => html`<option value=${device.id}>${device.name}</option>`)}
+            ${devices.map(device => html`<option value=${device.id}>${device.name}</option>`)}
           </select>
         </label>
       </div>
@@ -370,21 +431,22 @@ class HolabrainPanel extends HolabrainDeviceBase {
   render() {
     const t = this.t;
     const admin = this.hass?.user?.is_admin === true;
-    const tabs = [t("devices"), t("diagnostics"), ...(admin ? [t("debug")] : [])];
+    const tabs = [t("devices"), t("diagnostics")];
     const activeTab = this._tab < tabs.length ? this._tab : 0;
     return html`
       <div class="shell"><div class="top">
         <div class="header">
-          <div class="heading"><div class="title-line">
+          <div class="brand">
             <h1 id="panel-title">${t("panel_title")}</h1>
             ${VERSION ? html`<span class="version">v${VERSION}</span>` : nothing}
-          </div><p class="subtitle">${t("panel_subtitle")}</p></div>
+          </div>
+          ${this._accountTools()}
           <button
             class="scan-btn" data-scan aria-haspopup="dialog"
             ?disabled=${this._scanning}
             @click=${() => (this._askScan = true)}
           >
-            ${this._scanning ? t("scanning") : t("scan")}
+            <ha-icon icon="mdi:magnify"></ha-icon>${this._scanning ? t("scanning") : t("scan")}
           </button>
         </div>
         <div class="tabs" role="tablist" aria-labelledby="panel-title">
@@ -393,11 +455,11 @@ class HolabrainPanel extends HolabrainDeviceBase {
               class="tab ${activeTab === index ? "active" : ""}"
               id=${`tab-${index}`} role="tab" aria-selected=${activeTab === index ? "true" : "false"}
               aria-controls="panel-content" tabindex=${activeTab === index ? "0" : "-1"}
-              data-tab-index=${index} ?data-debug-tab=${index === 2}
+              data-tab-index=${index}
               @click=${() => (this._tab = index)}
               @keydown=${this._onTabKey}
             >
-              ${label}
+              <ha-icon icon=${index ? "mdi:pulse" : "mdi:devices"}></ha-icon>${label}
             </button>`
           )}
         </div>
@@ -405,8 +467,12 @@ class HolabrainPanel extends HolabrainDeviceBase {
       ${this._askScan ? this._renderScanConfirm() : nothing}
       <div class="content" id="panel-content" role="tabpanel" aria-labelledby=${`tab-${activeTab}`}
         @holabrain-toast=${this._onToast}>
-        ${activeTab === 2 && admin ? html`<holabrain-debug-panel .hass=${this.hass}></holabrain-debug-panel>`
-          : activeTab === 0 ? this._renderDevices() : this._renderEntities()}
+        ${activeTab === 0 ? this._renderDevices() : admin
+          ? html`<holabrain-debug-panel .hass=${this.hass} @hb-account=${event => {
+              if (this._diagnosticEntry !== event.detail) this._entityDevice = "";
+              this._diagnosticEntry = event.detail;
+            }}>${this._renderEntities()}</holabrain-debug-panel>`
+          : this._renderEntities()}
       </div>
       <holabrain-toast></holabrain-toast>
       </div>

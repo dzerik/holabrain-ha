@@ -9,7 +9,7 @@ const bytes = value => new TextEncoder().encode(value).length;
 
 class HolabrainDebugPanel extends LitElement {
   static get properties() {
-    const state = ["_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
+    const state = ["_view", "_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
       "_deviceRef", "_search", "_transport", "_direction", "_level", "_paused", "_duration",
       "_topicChoice", "_customTopic", "_payload", "_format", "_qos", "_retain",
       "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
@@ -19,7 +19,7 @@ class HolabrainDebugPanel extends LitElement {
   constructor() {
     super();
     Object.assign(this, {
-      hass: null, _entries: [], _entry: "", _info: null, _events: [], _busy: {},
+      hass: null, _view: "entities", _entries: [], _entry: "", _info: null, _events: [], _busy: {},
       _error: "", _pollError: "", _deviceRef: "", _search: "", _transport: "", _direction: "",
       _level: "", _paused: false, _duration: 15, _topicChoice: "", _customTopic: "",
       _payload: "{}", _format: "json", _qos: 0, _retain: false, _model: "", _modelType: "0xE1",
@@ -38,15 +38,40 @@ class HolabrainDebugPanel extends LitElement {
       h3 { font-size:1rem; margin:0 0 10px; font-weight:500; }
       h4 { margin:8px 0; font-size:.9rem; font-weight:500; }
       p { line-height:1.5; margin:8px 0; }
-      .layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr); gap:16px; }
-      .surface { padding:18px; min-width:0; }
-      .account { margin-bottom:16px; }
-      .stack { display:grid; gap:16px; align-content:start; min-width:0; }
+      [hidden] { display:none !important; }
+      .surface { padding:20px; min-width:0; }
+      .account { display:grid; grid-template-columns:minmax(180px,.9fr) repeat(2,minmax(0,1fr));
+        margin-bottom:18px; column-gap:20px; align-items:start; }
+      .account label { color:var(--hb-muted); font-size:13px; }
+      .account details { border:none; min-width:0; padding-left:20px;
+        border-left:1px solid var(--divider-color,#ddd); }
+      .account summary { padding:0; display:block; list-style:none; }
+      .account summary::-webkit-details-marker { display:none; }
+      .account summary strong { display:flex; align-items:center; gap:8px; font-size:14px; }
+      .account summary strong::before { content:""; width:8px; height:8px; flex:none;
+        border-radius:50%; background:currentColor; }
+      .account summary strong::after { content:"+"; color:var(--hb-muted); margin-left:auto; }
+      .account details[open] strong::after { content:"−"; }
+      .account .meta { margin-top:5px; gap:4px 16px; font-size:13px; line-height:1.55; }
+      .views { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:20px; }
+      .views button { border:0; padding:9px 16px; font-size:14px; color:var(--hb-muted);
+        background:transparent; min-width:0; }
+      .views button[aria-pressed=true] { color:var(--primary-text-color);
+        background:color-mix(in srgb,var(--hb-accent) 15%,transparent); font-weight:600; }
+      .views button[aria-pressed=true] ha-icon { color:var(--hb-accent); }
+      .views ha-icon { --mdc-icon-size:18px; }
+      .recording { display:inline-flex; margin-left:auto; color:var(--hb-muted);
+        align-items:center; gap:6px; font-size:13px; line-height:1.45; }
+      .recording.active::before { content:""; width:8px; height:8px; border-radius:50%;
+        background:var(--hb-bad); }
+      .scope { margin-bottom:16px; align-items:end; }
+      .scope label { max-width:540px; }
+      .stack { max-width:840px; margin-inline:auto; }
       .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
       .row > label { flex:1 1 160px; }
       .row.tight > label { flex:0 1 auto; }
       label { display:grid; gap:6px; font-size:.9rem; min-width:0; }
-      input,select,textarea { width:100%; min-width:0; min-height:42px; padding:9px 10px;
+      input,select,textarea { width:100%; max-width:100%; min-width:0; min-height:42px; padding:9px 10px;
         border:1px solid var(--divider-color,#ddd); border-radius:6px; font:inherit;
         color:var(--primary-text-color,#212121); background:var(--card-background-color,#fff); }
       textarea { resize:vertical; min-height:132px; font:14px/1.5 ui-monospace,monospace; }
@@ -56,9 +81,7 @@ class HolabrainDebugPanel extends LitElement {
       input[type=checkbox] { width:20px; min-height:20px; margin:0; }
       .check { display:flex; align-items:center; gap:8px; }
       .meta { display:flex; flex-wrap:wrap; gap:8px 18px; color:var(--hb-muted); font-size:.86rem; }
-      .status { padding:12px 0 0; line-height:1.6; }
-      .status strong { color:var(--primary-text-color,#212121); font-weight:500; }
-      .status .ok { color:var(--hb-ok); } .status .bad { color:var(--hb-bad); }
+      .account .ok { color:var(--hb-ok); } .account .bad { color:var(--hb-bad); }
       .help { color:var(--hb-muted); font-size:.85rem; max-width:76ch; }
       .error { border-left:3px solid var(--hb-bad); padding:10px 12px; margin:0 0 16px; overflow-wrap:anywhere; }
       .journal { max-height:72vh; overflow:auto; overflow-anchor:none; margin-top:14px; }
@@ -80,12 +103,28 @@ class HolabrainDebugPanel extends LitElement {
       .values { margin-top:8px; }
       .result { margin-top:12px; animation:hb-reveal 160ms ease-out; }
       .form { display:grid; gap:12px; }
-      .caption { margin-top:12px; }
+      .caption { margin: 0 0 14px; }
       .empty { color:var(--hb-muted); padding:22px 0; line-height:1.6; }
-      .filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0; }
-      .filters .search { grid-column:1/-1; }
+      .filters { display:grid; grid-template-columns:2fr repeat(3,minmax(0,1fr)); gap:12px; margin:16px 0; }
       @keyframes hb-reveal { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
-      @media (max-width:950px) { .layout { grid-template-columns:1fr; } .journal { max-height:60vh; } }
+      @media (max-width:950px) {
+        .account { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+        .account label { grid-column:1/-1; }
+        .account details { padding:0; border:none; }
+        .filters { grid-template-columns:repeat(3,minmax(0,1fr)); }
+        .filters .search { grid-column:1/-1; }
+        .journal { max-height:60vh; }
+      }
+      @media (max-width:700px) {
+        .views { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; }
+        .views button { justify-content:start; text-align:left; font-size:13px; padding:8px; }
+        .recording { grid-column:1/-1; margin:5px 0; }
+        .account { padding:14px; grid-template-columns:minmax(0,1fr); gap:10px; }
+        .account details { padding-top:10px; border-top:1px solid var(--divider-color,#ddd); }
+        .account summary .meta { font-size:12px; }
+        .account summary { padding:5px 0; }
+        .scope button { flex:1 1 auto; }
+      }
       @media (max-width:480px) { .surface { padding:14px; } .filters { grid-template-columns:1fr; }
         input,select,textarea { font-size:16px; }
         .row > label { flex-basis:100%; } .value-row { grid-template-columns:minmax(0,1fr) auto; }
@@ -180,6 +219,7 @@ class HolabrainDebugPanel extends LitElement {
   }
   _selectEntry(entry) {
     this._invalidate(); this._entry = entry; this._info = null; this._events = [];
+    this.dispatchEvent(new CustomEvent("hb-account", {detail:entry}));
     this._cursor = 0; this._generation = null; this._expanded = {}; this._openedModel = "";
     this._deviceRef = ""; this._search = ""; this._error = ""; this._pollError = "";
     this._topicChoice = ""; this._customTopic = ""; this._payload = "{}"; this._qos = 0; this._retain = false;
@@ -295,7 +335,7 @@ class HolabrainDebugPanel extends LitElement {
         <button id="export-journal" ?disabled=${!this._entry || this._busy.export} @click=${()=>this._export()}>${t("debug_export")}</button>
         <button id="pause-scroll" aria-pressed=${String(this._paused)} @click=${()=>this._paused=!this._paused}>${t(this._paused?"debug_resume_scroll":"debug_pause_scroll")}</button></div>
       <div class="filters"><label class="search">${t("debug_search")}<input id="search" type="search" .value=${this._search} @input=${e=>this._search=e.target.value}></label>
-        ${[["transport",["http","mqtt"]],["direction",["in","out","internal"]],["level",["debug","error"]]].map(([key,values])=>html`
+        ${[["transport",["http","mqtt","sse"]],["direction",["in","out","internal"]],["level",["debug","error"]]].map(([key,values])=>html`
           <label>${t(`debug_${key}`)}<select id=${`${key}-filter`} .value=${this[`_${key}`]} @change=${e=>this[`_${key}`]=e.target.value}>
             <option value="">${t("debug_all")}</option>${values.map(value=>html`<option value=${value}>${value}</option>`)}</select></label>`)}</div>
       <div class="meta"><span>${t("debug_events")}: ${this._events.length}/1000</span><span>${t("debug_dropped")}: ${this._info?.journal?.dropped || 0}</span></div>
@@ -304,7 +344,7 @@ class HolabrainDebugPanel extends LitElement {
         const first = group.events.find(e=>e.kind==="request") || group.events[0];
         const pair = !!first.exchange_id, open = !!this._expanded[group.id] || (this._openedModel && first.model===this._openedModel);
         return html`<details class=${pair?"exchange":"event"} ?open=${open} @toggle=${e=>this._toggle(group.id,e.target.open)}>
-          <summary><span class="event-line"><time>${this._date(first.at)}</time>${first.transport.toUpperCase()} ${pair?t("debug_exchange"):first.kind}
+          <summary><span class="event-line"><time>${this._date(first.at)}</time>${first.transport.toUpperCase()} ${pair?t("debug_exchange"):first.transport==="sse"?t(`debug_${first.kind}`):first.kind}
             ${first.model || ""}</span><span class="target">${first.path || first.topic || ""}</span></summary>
           ${open ? html`<div class="details pair">${pair ? html`${this._body(group.events.find(e=>e.kind==="request"))}${this._body(group.events.find(e=>e.kind!=="request"))}` : this._body(first)}</div>` : nothing}
         </details>`;
@@ -340,16 +380,58 @@ class HolabrainDebugPanel extends LitElement {
         <button id="inspect" ?disabled=${!this._entry || !valid || this._busy.inspect} @click=${()=>this._inspect()}>${t(this._busy.inspect?"debug_loading":"debug_inspect")}</button></div>
       ${this._modelResult ? html`<div id="model-result" class="result" role="status"><div class="body-head"><h3>${this._modelResult.model}</h3>${this._copy(this._modelResult)}</div>
         <p class="help">${this._date(this._modelResult.queried_at)}</p><pre>${json(this._modelResult.profile)}</pre>${this._values(this._modelResult.profile)}
-        <button id="open-model-exchange" @click=${()=>{this._deviceRef="";this._search=this._modelResult.model;this._openedModel=this._modelResult.model;}}>${t("debug_open_exchange")}</button></div>` : nothing}
+        <button id="open-model-exchange" @click=${()=>{this._view="journal";this._transport="";this._direction="";this._level="";
+          this._deviceRef="";this._search=this._modelResult.model;this._openedModel=this._modelResult.model;}}>${t("debug_open_exchange")}</button></div>` : nothing}
     </section>`;
   }
   render() {
     if (!this.hass?.user?.is_admin) return nothing;
     const t = this.t, status = this._info?.status, capture = this._info?.capture;
-    return html`<section class="surface account"><h2>${t("debug_title")}</h2><div class="row">
+    const tools = [
+      ["entities", "diagnostics_entities", "mdi:format-list-bulleted"],
+      ["journal", "debug_journal", "mdi:swap-vertical"],
+      ["mqtt", "debug_mqtt", "mdi:console"],
+      ["profile", "diagnostics_profile", "mdi:chip"]
+    ];
+    const sse = status?.sse;
+    return html`<section class="surface account" aria-label=${t("debug_title")}>
       <label>${t("debug_account")}<select id="account" .value=${this._entry} @change=${e=>this._selectEntry(e.target.value)}>
         ${!this._entry?html`<option value="">${t("debug_loading")}</option>`:nothing}
         ${this._entries.map(entry=>html`<option value=${entry.entry_id} ?disabled=${!entry.loaded}>${entry.title}${entry.loaded?"":` (${t("debug_not_loaded")})`}</option>`)}</select></label>
+      ${sse ? html`<details>
+        <summary><strong id="sse-status" class=${sse.connected?"ok":sse.state==="retry"?"bad":""}>
+          SSE · ${t(`debug_sse_${sse.state}`)}</strong>
+          <div class="meta"><span id="sse-messages">${t("debug_sse_messages")}: ${sse.accepted}/${sse.received}</span></div>
+        </summary>
+        <div class="meta"><span>${t("debug_sse_last")}: ${this._date(sse.last_event)}</span>
+          <span>Heartbeat: ${this._date(sse.last_heartbeat)}</span>
+          <span>${t("debug_sse_confirm")}: ${sse.confirmations}</span>
+          <span>${t("debug_sse_duplicate")}: ${sse.duplicates ?? 0}</span>
+          <span>${t("debug_sse_stale")}: ${sse.stale ?? 0}</span>
+          <span>${t("debug_sse_reordered")}: ${sse.accepted_below_cursor ?? 0}</span>
+          <span>${t("debug_rejected")}: ${sse.rejected}</span>
+        </div></details>` : nothing}
+      ${status ? html`<details>
+        <summary><strong class=${status.mqtt_connected?"ok":"bad"}>MQTT · ${t(status.mqtt_connected?"debug_connected":"debug_disconnected")}</strong>
+          ${status.mqtt ? html`<div class="meta">
+            <span id="mqtt-messages">${t("debug_mqtt_messages")}: ${status.mqtt.messages_received}</span>
+          </div>` : nothing}
+        </summary>
+        <div class="meta">
+          ${status.mqtt ? html`<span id="mqtt-subscriptions">${t("debug_subscriptions")}: ${status.mqtt.subscriptions.acknowledged}/${status.mqtt.subscriptions.requested}
+            (${t("debug_pending")}: ${status.mqtt.subscriptions.pending}, ${t("debug_rejected")}: ${status.mqtt.subscriptions.rejected})</span>` : nothing}
+          <span>${t("debug_last_status")}: ${this._date(status.last_push)}</span>
+          <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span>
+        </div></details>` : t(this._entry?"debug_loading":"debug_choose_account")}
+    </section>
+    <div class="views" role="group" aria-label=${t("diagnostics_tools")}>
+      ${tools.map(([key,label,icon])=>html`<button id=${`view-${key}`} aria-pressed=${String(this._view===key)}
+          @click=${()=>this._view=key}><ha-icon icon=${icon}></ha-icon>${t(label)}</button>`)}
+      <span class="recording ${capture?.active?"active":""}" role="status">${t("debug_recording")}:
+        ${capture?.active?`${t("debug_on")} ${this._date(capture.expires_at)}`:t("debug_off")}</span>
+    </div>
+    <div ?hidden=${this._view!=="journal" && this._view!=="profile"}>
+      <div class="row scope">
       <label>${t("debug_device")}<select id="device" .value=${this._deviceRef} @change=${e=>{
         this._deviceRef=e.target.value; this._snapshot=null;
         if(this._device){this._model=this._device.model;this._modelType=this._device.device_type;}
@@ -357,21 +439,17 @@ class HolabrainDebugPanel extends LitElement {
         ${(this._info?.devices || []).map(device=>html`<option value=${device.device_ref}>${device.name} (${device.model})</option>`)}</select></label>
       <button id="snapshot-a" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("a")}>${t("debug_snapshot_a")}</button>
       <button id="snapshot-b" ?disabled=${!this._device?.device_id || this._busy.snapshot} @click=${()=>this._snapshotSlot("b")}>${t("debug_snapshot_b")}</button></div>
-      <div class="status" role="status">${status ? html`<strong class=${status.mqtt_connected?"ok":"bad"}>MQTT: ${t(status.mqtt_connected?"debug_connected":"debug_disconnected")}</strong>
-        <div class="meta"><span>${t("debug_recording")}: ${t(capture?.active?"debug_on":"debug_off")}${capture?.active?` ${this._date(capture.expires_at)}`:""}</span>
-          <span>${status.mode}</span><span>${t("debug_last_status")}: ${this._date(status.last_push)}</span>
-          <span>${t("debug_certificate")}: ${this._date(status.certificate?.expires_at)}</span>
-          ${status.mqtt ? html`<span id="mqtt-subscriptions">${t("debug_subscriptions")}: ${status.mqtt.subscriptions.acknowledged}/${status.mqtt.subscriptions.requested}
-            (${t("debug_pending")}: ${status.mqtt.subscriptions.pending}, ${t("debug_rejected")}: ${status.mqtt.subscriptions.rejected})</span>
-            <span id="mqtt-messages">${t("debug_mqtt_messages")}: ${status.mqtt.messages_received}</span>` : ""}</div>` : t(this._entry?"debug_loading":"debug_choose_account")}</div>
       ${this._device ? html`<div class="caption meta"><span>${this._device.model} ${this._copy(this._device.model)}</span>
         <span>${this._device.device_type} ${this._copy(this._device.device_type)}</span>
         <span>${t("debug_source")}: ${this._device.freshness?.state_source || "—"}</span>
         <span>${this._date(this._device.freshness?.last_status_at)}</span></div>`:nothing}
       ${this._snapshot?html`<p role="status">${t("debug_snapshot_saved")}: ${this._snapshot.slot.toUpperCase()} — ${this._date(this._snapshot.captured_at)}</p>`:nothing}
-    </section>
+    </div>
     ${this._error || this._pollError ? html`<div class="error" role="alert">${this._error || this._pollError}</div>` : nothing}
-    <div class="layout">${this._journal()}<div class="stack">${this._mqtt()}${this._inspector()}</div></div>`;
+    <div ?hidden=${this._view!=="entities"}><slot></slot></div>
+    <div ?hidden=${this._view!=="journal"}>${this._journal()}</div>
+    <div class="stack" ?hidden=${this._view!=="mqtt"}>${this._mqtt()}</div>
+    <div class="stack" ?hidden=${this._view!=="profile"}>${this._inspector()}</div>`;
   }
 }
 

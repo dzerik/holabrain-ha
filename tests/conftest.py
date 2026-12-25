@@ -354,6 +354,8 @@ class FakeCloud:
             return self._dispatch(self.LOGIN, path, payload, self._login, request, auth=False)
         if path.endswith("/user/home/index"):
             return self._dispatch(self.DEVICES, path, payload, self._device_list, request)
+        if path.endswith("/user/area/get"):
+            return httpx.Response(200, json={"code": 0, "data": {"list": []}})
         if path.endswith("/function/dict/get"):
             return self._dispatch(self.CAPABILITY, path, payload, self._capability, request)
         if path.endswith("/create/app/cert"):

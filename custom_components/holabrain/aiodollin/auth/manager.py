@@ -166,6 +166,14 @@ class AuthManager:
             return self._token
         return await self.async_login()
 
+    async def async_saved_session(self) -> Session | None:
+        """Observe the account without ever triggering an automatic login."""
+        return await self._store.load()
+
+    @property
+    def country(self) -> str:
+        return self._country
+
     async def async_login(self) -> str:
         """Perform a fresh login and persist the session.
 

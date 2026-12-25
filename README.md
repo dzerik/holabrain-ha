@@ -409,14 +409,15 @@ states and call services, never the cloud API. Enabling them adds no cloud traff
 
 **Sidebar panel.** Configure → **Panel** → *Show the panel in the sidebar*. One category-aware
 card per appliance, a *Scan* button behind a confirmation, and searchable diagnostics with
-copy controls for entity IDs and cloud values. Tabs and controls support the keyboard;
+copy controls for entity IDs and cloud values. Refresh and exclusive mode are in the
+header and the appliance count excludes the cloud connection. Tabs support the keyboard and
 loading, errors and pending commands are shown explicitly. Small transitions respect
 the system's reduced-motion preference.
 
-Administrators also see **Debug**: connection/freshness information, a bounded HTTP/MQTT
+The **Diagnostics** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
 journal, paired request/response bodies, model inspection, snapshots A/B and a manual
 MQTT console with known or custom topics. Copy a whole sanitized response or individual
-values. Capture is off until explicitly started; inspecting a model or sending a message
+values. Capture is off until explicitly started. Inspecting a model or sending a message
 requires a button press. See [Collecting diagnostics](docs/diagnostics.md#capture-transport-events-through-actions)
 for limits, body redaction and delivery semantics.
 
@@ -461,10 +462,15 @@ Full explanation, including the "use a separate account" workaround:
 
 ## How status arrives
 
-Each appliance is subscribed to over a cloud push channel (MQTT with its own client
-certificate). Incoming status values update Home Assistant without waiting for a poll.
+In exclusive mode the integration opens one Server-Sent Events (SSE) stream per account
+when the cloud reports the verified EU endpoint. It uses the active session and leaves
+the cloud push setting unchanged. Device status and availability can update entities
+immediately. A status often follows an HTTP read, so SSE leaves the polling timer intact.
+Switching to cooperative mode closes this account stream.
+
+MQTT subscriptions use their own client certificate and work in both modes.
 The 60-second fallback poll in exclusive mode is skipped only while every appliance has
-delivered a non-retained status message within the last 20 minutes. Heartbeats, online/offline
+delivered a non-retained MQTT status message within the last 20 minutes. Heartbeats, online/offline
 events and broker keepalives do not prove that values are current and cannot extend that
 window. Cooperative mode still leaves scheduled cloud polling off.
 

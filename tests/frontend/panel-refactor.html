@@ -44,6 +44,9 @@ function makeHass() {
     hass.entities[entityId] = {entity_id: entityId, platform: "holabrain", device_id: device, translation_key: role};
     hass.states[entityId] = {entity_id: entityId, state: value, attributes: {friendly_name: name, ...attrs}};
   };
+  hass.devices.account = {id:"account", name:"HolaBrain", entry_type:"service"};
+  add("switch.demo_mode", "exclusive_mode", "on", "HolaBrain Exclusive mode", {}, "account");
+  add("button.demo_refresh", "refresh_now", "unknown", "HolaBrain Refresh now", {}, "account");
   add("switch.demo_power", "power", "on", "Kitchen dishwasher Power");
   add("switch.demo_running", "running", "on", "Kitchen dishwasher Running");
   add("button.demo_start_cycle", "start_cycle", "unknown", "Kitchen dishwasher Start cycle");
@@ -78,13 +81,34 @@ window.runPanelChecks = async () => {
   const {hass, state, panel} = await window.mountRefactorDemo();
   const root = panel.shadowRoot;
   const tabs = root.querySelectorAll('[role="tab"]');
-  assert(tabs.length === 3, "Accessible tabs include administrator debug tab");
+  assert(tabs.length === 2, "Two main destinations for everyone");
+  assert(root.querySelectorAll("holabrain-device-card").length === 2 &&
+    ![...root.querySelectorAll('holabrain-device-card')].some(card => card.deviceId === "account"),
+    "Account excluded from appliance grid");
+  assert(root.querySelectorAll(".chip").length === 3, "Filter counts only two actual appliances");
+  const refresh = root.querySelector("[data-refresh]");
+  assert(refresh && root.querySelector('[role="switch"]')?.getAttribute("aria-checked")==="true",
+    "Account actions are available in the header");
+  refresh.click(); await panel.updateComplete;
+  assert(state.calls.at(-1)?.data.entity_id === "button.demo_refresh", "Refresh addresses its account");
+  const single = Object.fromEntries(Object.entries(hass.entities).filter(([,e]) => e.device_id !== "lamp"));
+  panel.hass = {...hass, entities:single};
+  await panel.updateComplete;
+  assert(!root.querySelector(".chips") && root.querySelectorAll("holabrain-device-card").length === 1,
+    "One appliance needs no selector even with the connection present");
+  const singleCard = root.querySelector("holabrain-device-card");
+  assert(singleCard.deviceId === "dishwasher" && singleCard.offsetWidth === root.querySelector(".grid").offsetWidth,
+    "Dishwasher uses the full width of the appliance grid");
+  panel.hass = hass;
+  await panel.updateComplete;
+  checks.push("account controls, appliance-only selector, single appliance width");
   tabs[0].focus();
   tabs[0].dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true}));
   await panel.updateComplete;
   assert(root.activeElement?.getAttribute("role") === "tab", "Arrow key retains tab focus");
   root.activeElement.click(); await panel.updateComplete;
   assert(root.querySelector('#entity-search'), "Diagnostics offers entity search");
+  assert(root.querySelector('holabrain-debug-panel'), "Diagnostics contains admin tools");
   checks.push("keyboard tabs and labelled tabpanel");
   const search = root.querySelector('#entity-search');
   search.value = "sensor.demo_raw"; search.dispatchEvent(new Event("input", {bubbles: true}));
@@ -178,6 +202,9 @@ window.runPanelChecks = async () => {
   await panel.updateComplete;
   assert(!root.querySelector('[data-debug-tab]') && !root.querySelector('holabrain-debug-panel'),
     "Viewer cannot force a debug child");
+  root.querySelector('[data-tab-index="1"]').click(); await panel.updateComplete;
+  assert(root.querySelector("#entity-search") && !root.querySelector("holabrain-debug-panel"),
+    "Viewer diagnostics have no administrative tools");
   assert(root.querySelectorAll('[role="tab"]').length === 2, "Viewer keeps ordinary tabs");
   checks.push("ordinary panel remains available without debug access");
   assert(document.documentElement.scrollWidth <= innerWidth + 1, "Page fits viewport width");

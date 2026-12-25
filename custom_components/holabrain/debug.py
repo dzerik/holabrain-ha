@@ -239,6 +239,7 @@ class DebugManager:
         frame = coordinator.freshness.last_frame
         result["status"] = {
             "mqtt_connected": coordinator.push_connected,
+            "sse": coordinator.client.sse.diagnostics(),
             "mqtt": coordinator._mqtt.diagnostics() if coordinator._mqtt is not None else None,
             "mode": coordinator.mode,
             "last_push": coordinator.last_push.isoformat() if coordinator.last_push else None,

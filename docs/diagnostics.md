@@ -55,17 +55,18 @@ Appliance identifiers and full topics are omitted from frame metadata.
 
 | Appliance freshness field | Meaning |
 |---|---|
-| `last_status_at` | Most recent receipt of status for this appliance from HTTP or a status-bearing MQTT frame. Receiving the same status again advances this time. |
+| `last_status_at` | Most recent receipt of status for this appliance from HTTP, SSE or MQTT. Receiving the same status again advances this time. |
+| `last_sse_at` | Last SSE status for this appliance. Heartbeats and availability messages leave it unchanged. |
 | `last_poll_at` | Last successful HTTP status read for this appliance. |
 | `last_status_push_at`, `last_status_frame` | Receipt time and metadata for this appliance's most recent MQTT status frame. An online-only frame has its own provenance. |
-| `state_source` | The last source to update cached status fields. Values are `http`, `mqtt`, or `optimistic` for the local update after a command. An optimistic update leaves the last observed receipt times intact. |
+| `state_source` | The last source to update cached status fields. Values are `http`, `mqtt`, `sse`, or `optimistic` for the local update after a command. An optimistic update leaves the last observed receipt times intact. |
 | `online_source`, `online_at` | Source and local time of the current status online flag. `http_default` means the HTTP response supplied no usable online value and the integration used its existing default. |
 | `last_explicit_online` | Last online value supplied by the vendor, with its source and UTC receipt time. An HTTP default leaves this observation intact. |
 
 Receipt times come from Home Assistant's clock. The report can show a received MQTT status
-frame before the first full status is cached for that appliance. A heartbeat proves presence,
-not fresh status values. Exclusive-mode polling is suppressed only while every current
-appliance has delivered non-retained status within 20 minutes on the active connection.
+frame before the first full status is cached for that appliance. A heartbeat confirms
+the connection only. Exclusive-mode polling is suppressed only while every current
+appliance has delivered non-retained status within 20 minutes on the active MQTT connection.
 Heartbeats, online-only events, metadata and retained snapshots cannot renew that window.
 Traffic from removed or unknown appliances cannot suppress recovery polling.
 Freshness fields are diagnostic. Entity availability still follows the cached online flag
@@ -168,16 +169,25 @@ Check these fields before sharing:
 - **Snapshot labels** are copied from the text you enter. Use labels such as `idle` or
   `running` and review them before posting the report.
 
+### Monitor the account event stream
+
+In exclusive mode, open **Diagnostics** and expand **SSE**. Connected means the server
+acknowledged the stream. The counters distinguish received business messages from
+applied appliance updates. Open the journal, start capture and select **SSE** to inspect
+decoded status and availability. The journal excludes the access URL, account headers
+and event envelope. The heartbeat clock tracks the stream independently of appliances.
+A missing stream leaves the HTTP and MQTT clients running.
+
 ### Capture transport events through actions
 
-The administrator **Debug** tab in the HolaBrain panel provides these actions as forms.
+Administrators can open the event journal under **Diagnostics** in the HolaBrain panel.
 Select the account, optionally filter an appliance, then start capture. Search and
 transport/direction/level filters affect the view; pausing scrolling keeps recording.
 Expand an HTTP exchange to see its paired request and response, including explicit
 labels for excluded or size-limited bodies. Copy controls provide the displayed
 sanitized JSON or individual values; they also work when HA is opened over LAN HTTP.
 The same tab offers snapshots A/B, a model inspector, known/custom MQTT topics and
-JSON download. Ordinary users retain the Devices and Diagnostics tabs.
+JSON download. All users can search the entity list under **Diagnostics**.
 
 Administrators can use **Developer tools → Actions** without changing Python log levels:
 
@@ -190,8 +200,10 @@ data:
 ```
 
 Call `holabrain.debug_info` with the same `config_entry_id` to read cached connection
-state, appliance freshness, known MQTT topics and a journal page. Pass `after` and
-`generation` from the previous page for incremental reads; `export: true` returns only
+state, appliance freshness, known MQTT topics and a journal page. The `status.sse`
+section includes the last heartbeat and device event, counts of rejected and duplicate
+events, and successful cursor confirmations. Pass `after` and
+`generation` from the previous page for incremental reads. The `export: true` flag returns only
 the sanitized journal. Reading these actions performs no cloud requests. Use
 `debug_capture` with `action: stop` or `action: clear` to stop recording or clear that
 account's journal. Clearing keeps an active capture running. Reloading stops its capture.

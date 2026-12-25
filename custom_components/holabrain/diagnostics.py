@@ -99,6 +99,7 @@ async def async_get_config_entry_diagnostics(
             # values because the channel died, and stale values because polling is off.
             "push_connected": coordinator.push_connected,
             "mqtt": coordinator._mqtt.diagnostics() if coordinator._mqtt is not None else None,
+            "sse": coordinator.client.sse.diagnostics(),
             "push_certificate": coordinator.push_certificate.diagnostics(),
             "last_push": (
                 coordinator.last_push.isoformat() if coordinator.last_push else None
