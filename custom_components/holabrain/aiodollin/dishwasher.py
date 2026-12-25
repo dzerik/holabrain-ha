@@ -39,7 +39,8 @@ def programmes(profile: CapabilityProfile | None, defaults: Mapping[str, str]) -
     return result
 
 
-# BDW 4138/4140 and 4150 manuals, pp. 24-25. Do not extrapolate to other E1 models.
+# BDW 4138/4140 manual, pp. 24-25, and 4150 E1 index (openType 1, 2026-12-26).
+# The bound 4150 lists Universal + Power Wash, omitted in the printed manual.
 _STANDARD = frozenset({"intensive", "universal", "eco", "delicate", "90mins"})
 _HALF_LOAD = {"extra_drying": _STANDARD, "half_load": _STANDARD | {"rapid"}}
 _EXTRA_PROGRAMMES = {
@@ -48,7 +49,7 @@ _EXTRA_PROGRAMMES = {
     "760EY179": {
         "extra_drying": _STANDARD,
         "turbo_speed": _STANDARD,
-        "power_wash": _STANDARD - {"universal"},
+        "power_wash": _STANDARD,
     },
 }
 

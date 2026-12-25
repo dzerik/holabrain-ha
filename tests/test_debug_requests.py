@@ -206,10 +206,11 @@ async def test_cycle_extras_follow_the_programme(hass, setup_integration, config
         "none": "0",
         "extra_drying": "1",
         "turbo_speed": "6",
+        "power_wash": "4",
     }
     assert schema["extras_by_program"]["4"]["power_wash"] == "4"
 
-    for mode in ("7", "3", "8"):
+    for mode in ("7", "1", "8"):
         with pytest.raises(ServiceValidationError):
             await request(
                 hass,
@@ -219,6 +220,13 @@ async def test_cycle_extras_follow_the_programme(hass, setup_integration, config
                 parameters={"modeEU": mode, "addFuncEU": "4"},
             )
     assert not cloud.instructions
+
+    # The bound appliance offers Universal + Power Wash despite the printed manual.
+    await request(
+        hass, config_entry, "start", confirm=True,
+        parameters={"modeEU": "3", "addFuncEU": "4"},
+    )
+    assert cloud.instructions[-1][1]["modeEU"] == "3"
 
     async def select(entity, option):
         await hass.services.async_call(

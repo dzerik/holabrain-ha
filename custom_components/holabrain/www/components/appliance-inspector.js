@@ -14,6 +14,10 @@ function washConfig(panel, result) {
   const diy = Object.fromEntries(["diyWash","washTemp","rinseTemp","strength","waterLevel"]
     .filter(k => observed[k] != null).map(k => [k,observed[k]]));
   const measure = (value, unit) => value == null ? "—" : html`${text(value)} ${unit}`;
+  const stage = value => {
+    const key = "stage_" + (value === "run_drying" ? "drying" : value);
+    return t(key) === key ? text(value) : t(key);
+  };
   return html`<section id="wash-config" class="result">
     <div class="body-head"><h3>${t("inspect_cycles")}</h3>${panel._copy(result)}</div>
     <p class="help">${t("inspect_expected")}</p>
@@ -39,12 +43,12 @@ function washConfig(panel, result) {
               const steps = stages[mode+"-"+extra] ?? stages[mode];
               return html`<div class="cycle-line">
                 <span>${extra === "default" ? t("inspect_base") : label(t,extra)}</span>
-                <span>${measure(spec?.temp, "°C")}</span>
+                <span>${Number(spec?.temp) > 0 ? measure(spec.temp, "°C") : "—"}</span>
                 <span>${measure(spec?.time, t("inspect_min"))}</span>
               </div>
               ${steps && (extra === "default" || stages[mode+"-"+extra]) ?
                 html`<small>${t("inspect_stages")} · ${Array.isArray(steps) ?
-                  steps.map(text).join(" → ") : text(steps)}</small>` : nothing}`;
+                  steps.map(stage).join(" → ") : text(steps)}</small>` : nothing}`;
             })}
             ${Array.isArray(blocked[mode]) && blocked[mode].length ?
               html`<small>${t("inspect_excluded")} · ${blocked[mode].map(k=>label(t,k)).join(", ")}</small>` : nothing}
