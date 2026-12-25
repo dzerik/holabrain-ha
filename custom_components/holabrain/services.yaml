@@ -176,6 +176,8 @@ debug_request:
           options:
             - schema
             - query
+            - wash_config
+            - ota
             - set
             - start
     parameters:

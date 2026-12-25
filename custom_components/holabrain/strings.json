@@ -152,7 +152,7 @@
     },
     "debug_request": {
       "name": "Appliance HTTP request",
-      "description": "Read supported parameters, query state or send a confirmed command. Starting a cycle operates the appliance.",
+      "description": "Read settings, state, dishwasher programmes or OTA metadata, or send a confirmed command. Starting a cycle operates the appliance.",
       "fields": {
         "config_entry_id": {
           "name": "HolaBrain account",

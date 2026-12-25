@@ -178,3 +178,83 @@ async def test_a_junk_numeric_field_does_not_take_the_whole_account_down():
     assert devices[0].thing_protocol == 1
     # The device type is normalized whatever case the cloud used.
     assert devices[0].device_type == "0xE1"
+
+
+@pytest.mark.asyncio
+async def test_read_wash_config_is_scoped_and_only_returns_the_matching_tables():
+    data = {
+        "dataReport": {"private": "do not return"},
+        "sn8Config": {
+            "openType": 2,
+            "autoOpenDoorClose": {"glass": {"default": {"time": 125, "temp": 40}}},
+            "autoOpenDoor": {"eco": {"default": {"time": 208, "temp": 50}}},
+            "autoOpenDoorStage": {"eco": ["wash", "rinse"], "eco-power_wash": ["long"]},
+            "openNotSupportAddFunc": {"eco": ["turbo_speed"]},
+            "ignored": "private",
+        },
+    }
+    auth = FakeAuth(oem=[_HOME_INDEX], tob=[{"data": data}, {"data": {"sn8Config": None}}])
+    api = DeviceApi(auth)
+    device = (await api.async_list())[0]
+    config = await api.async_get_wash_config(device)
+    assert auth.tob_calls == [
+        ("/midea/open/business/v1/e1/index", {"applianceCode": device.thing_code})
+    ]
+    assert config["autoOpenDoor"]["eco"]["default"]["time"] == 208
+    assert config["autoOpenDoorStage"]["eco-power_wash"] == ["long"]
+    assert config["openNotSupportAddFunc"]["eco"] == ["turbo_speed"]
+    assert "ignored" not in config and "dataReport" not in config
+    with pytest.raises(ApiError):
+        await api.async_get_wash_config(device)
+
+
+@pytest.mark.asyncio
+async def test_ota_only_reads_version_metadata_and_excludes_package_links():
+    auth = FakeAuth(
+        oem=[
+            _HOME_INDEX,
+            {
+                "data": {
+                    "version": "2.0",
+                    "body": "Improved cycles",
+                    "url": "https://example.invalid/signed",
+                    "token": "private",
+                }
+            },
+        ],
+        tob=[{"data": {"needUpgrade": True}}],
+    )
+    api = DeviceApi(auth)
+    device = (await api.async_list())[0]
+    info = await api.async_get_ota_info(device, language="ru")
+    assert auth.tob_calls == [
+        ("/v1/ota/status/get", {"applianceCode": device.thing_code, "thingProtocol": 1})
+    ]
+    assert auth.oem_calls[1:] == [
+        (
+            "/v1/product/upgrade/firmware/get/latest",
+            {
+                "version": device.firmware_version,
+                "type": "0xE1",
+                "model": device.model,
+                "language": "ru",
+                "thingCode": device.thing_code,
+            },
+        )
+    ]
+    assert info == {
+        "current": device.firmware_version,
+        "available": True,
+        "latest": "2.0",
+        "description": "Improved cycles",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("flag", "expected"), [("0", False), (False, False), ("unknown", None)])
+async def test_ota_null_release_is_not_inferred_from_a_failed_check(flag, expected):
+    auth = FakeAuth(oem=[_HOME_INDEX, {"data": None}], tob=[{"data": {"needUpgrade": flag}}])
+    api = DeviceApi(auth)
+    info = await api.async_get_ota_info((await api.async_list())[0])
+    assert info["available"] is expected
+    assert "latest" not in info

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Read dishwasher cycle tables, stages and option restrictions for a bound
+  appliance in Diagnostics → Model profile. Check OTA availability and release
+  notes on demand without downloading or installing firmware.
 - Standalone Python programs can use [DollinClient.connect()](docs/standalone.md)
   to read device snapshots, follow SSE updates, renew the session and optionally
   poll without Home Assistant.

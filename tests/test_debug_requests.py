@@ -234,3 +234,40 @@ async def test_cycle_extras_follow_the_programme(hass, setup_integration, config
         "button", "press", {"entity_id": "button.dishwasher_start_cycle"}, blocking=True
     )
     assert cloud.instructions[-1][1]["addFuncEU"] == "0"
+
+
+async def test_appliance_programme_table_is_an_explicit_read(
+    hass, setup_integration, config_entry, cloud
+):
+    cloud.states[DISHWASHER_CODE].update(diyWash="0", washTemp="0", rinseTemp="0", strength="0")
+    assert await setup_integration()
+    assert not cloud.calls("wash_config")
+    data = {"autoOpenDoor": {"eco": {"default": {"time": 208, "temp": 50}}}}
+    cloud.fail_next("wash_config", {"code": 0, "data": {"sn8Config": data}})
+    result = await request(hass, config_entry, "wash_config")
+    assert result["response"]["sn8Config"] == data
+    assert result["response"]["observed"]["realTemp"] == "58"
+    assert result["response"]["observed"]["modeEU"] == "4"
+    assert result["response"]["observed"]["diyWash"] == "0"
+    assert result["response"]["observed"]["washTemp"] == "0"
+    schema = await request(hass, config_entry)
+    assert "diyWash" not in schema["fields"]
+    assert DISHWASHER_CODE not in json.dumps(result)
+    with pytest.raises(ServiceValidationError):
+        await request(hass, config_entry, "wash_config", parameters={"modeEU": "8"})
+    assert cloud.calls("wash_config") == 1
+    assert not cloud.instructions
+
+
+async def test_read_ota_status_never_starts_an_update(hass, setup_integration, config_entry, cloud):
+    assert await setup_integration()
+    assert not cloud.calls("ota_status")
+    cloud.fail_next("ota_status", {"code": 0, "data": {"needUpgrade": False}})
+    cloud.fail_next("firmware", {"code": 0, "data": None})
+    result = await request(hass, config_entry, "ota")
+    assert result["response"]["available"] is False
+    assert result["response"]["current"] == cloud.devices[0]["firmwareVersion"]
+    with pytest.raises(ServiceValidationError):
+        await request(hass, config_entry, "ota", parameters={"install": "1"}, confirm=True)
+    assert cloud.calls("ota_status") == cloud.calls("firmware") == 1
+    assert not cloud.instructions

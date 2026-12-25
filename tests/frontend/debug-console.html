@@ -86,6 +86,14 @@ function backend() {
         return {response: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null}};
       }
       if (request.service === "debug_request") {
+        if (data.action === "ota") return {response:{response:{
+          current:"1.0",available:true,latest:"2.0",description:"Better diagnostics"
+        }}};
+        if (data.action === "wash_config") return {response:{response:{
+          observed:{modeEU:"4",realTemp:"29",power:"3",diyWash:"0",washTemp:"0"},
+          sn8Config:{openType:2, autoOpenDoor:{eco:{default:{time:208,temp:50}}},
+            autoOpenDoorStage:{eco:["wash","rinse"]},openNotSupportAddFunc:{eco:["turbo_speed"]}}
+        }}};
         if (data.action === "schema") return {response:{
           fields:{power:{choices:{on:"1",off:"0"},alone:true},
             runState:{choices:{on:"1",off:"2"},alone:true},autoDoorOpen:{choices:{on:"1",off:"2"}},
@@ -165,11 +173,23 @@ window.runDebugChecks = async () => {
     !element("snapshot-b").getClientRects().length, "The model inspector has no journal controls");
   assert(element("model").value === "MODEL001" && element("model-type").value === "0xE1",
     "Pre-fill the model and appliance type");
+  assert(!state.calls.some(c=>c.request.service==="debug_request"),"Appliance details are opt-in");
+  await click("read-wash_config");
+  await until(() => element("wash-config")?.textContent.includes("208"), "Show cycle time");
+  const washText = element("wash-config").textContent;
+  assert(washText.includes("diyWash") && washText.includes("50") && washText.includes("29") && washText.includes("rinse") &&
+    washText.includes("Turbo"),"Expected values, observed temperature, stages and restrictions");
+  await click("read-ota");
+  await until(() => element("ota-info")?.textContent.includes("Better diagnostics"), "Read OTA notes");
+  assert(element("ota-info").textContent.includes("2.0") && element("wash-config") &&
+    !element("ota-info").querySelector("button"),"OTA is informational and preserves wash results");
   const profileBounds = element("model").closest(".surface").getBoundingClientRect();
   const accountBounds = root.querySelector(".account").getBoundingClientRect();
   assert(Math.abs(profileBounds.left-accountBounds.left)<1 &&
     Math.abs(profileBounds.right-accountBounds.right)<1, "Align profile and account edges");
   await edit("model", "");
+  assert(!element("read-wash_config") && !element("wash-config") && !element("ota-info"),
+    "Manual lookup is catalogue-only");
   const polls = () => state.calls.filter(c=>c.request.service==="debug_info").length;
   const previous = polls();
   await until(() => polls() > previous, "Poll while editing");
@@ -194,7 +214,7 @@ window.runDebugChecks = async () => {
   await until(() => state.active === wasRecording && !element("request-capture").disabled,
     "Restore original capture state");
   const preview = () => JSON.parse(element("request-json").textContent);
-  assert(requests().every(r=>r.action==="schema") && preview().query==="1","No automatic cloud queries");
+  assert(requests().every(r=>["schema","wash_config","ota"].includes(r.action)) && preview().query==="1","No automatic cloud queries");
   await click("request-send");
   await until(() => element("request-response")?.textContent.includes("29"), "Status available without capture");
   await edit("request-action","set","change");

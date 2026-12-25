@@ -4,13 +4,14 @@ import { controls, surfaces } from "./styles.js";
 import { translator } from "./i18n.js";
 import "./components/holabrain-copy-button.js";
 import { openRequests, requestBuilder } from "./components/request-builder.js";
+import { applianceInspector } from "./components/appliance-inspector.js";
 
 const json = value => JSON.stringify(value, null, 2);
 const bytes = value => new TextEncoder().encode(value).length;
 
 class HolabrainDebugPanel extends LitElement {
   static get properties() {
-    const state = ["_draft", "_view", "_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
+    const state = ["_draft", "_details", "_view", "_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
       "_deviceRef", "_search", "_transport", "_direction", "_level", "_paused", "_duration",
       "_topicChoice", "_customTopic", "_payload", "_format", "_qos", "_retain",
       "_profileRef", "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
@@ -78,6 +79,12 @@ class HolabrainDebugPanel extends LitElement {
       .profile-heading h2 { margin:0; }
       .profile-heading button { min-height:36px; max-width:100%; }
       .profile .help { max-width:none; }
+      .profile .cycle { display:grid; grid-template-columns:minmax(8em,1fr) 3fr; gap:4px 16px;
+        padding:10px 0; border-top:1px solid var(--divider-color,#ddd); overflow-wrap:anywhere; }
+      .cycle-line { display:grid; grid-template-columns:minmax(6em,2fr) 1fr 1fr;
+        gap:10px; padding:4px 0; font-variant-numeric:tabular-nums; }
+      .cycle small { display:block; line-height:1.55; color:var(--hb-muted); }
+      @media (max-width:620px) { .profile .cycle { grid-template-columns:1fr; } }
       .profile #model-result button { max-width:100%; }
       .profile button ha-icon { --mdc-icon-size:18px; }
       .profile .result { border-top:1px solid var(--divider-color,#ddd); padding-top:16px; margin-top:20px; }
@@ -259,6 +266,7 @@ class HolabrainDebugPanel extends LitElement {
         this._fillModel(devices.length === 1 ? devices[0] : null);
       } else if (this._profileRef && !devices.some(d => d.device_ref === this._profileRef)) {
         this._profileRef = "";
+        this._details = null;
       }
       if (!this._paused && page.events?.length) {
         await this.updateComplete;
@@ -271,6 +279,7 @@ class HolabrainDebugPanel extends LitElement {
     }
   }
   _selectEntry(entry) {
+    this._details = null;
     this._draft = null;
     this._invalidate(); this._entry = entry; this._info = null; this._events = [];
     this.dispatchEvent(new CustomEvent("hb-account", {detail:entry}));
@@ -316,12 +325,14 @@ class HolabrainDebugPanel extends LitElement {
       qos:this._qos,retain:this._retain},"publish",result => { this._publishResult = result; });
   }
   _fillModel(device) {
+    this._details = null;
     this._profileRef = device?.device_ref || "";
     this._model = device?.model || "";
     this._modelType = device?.device_type || "0xE1";
     this._modelResult = null;
   }
   _editModel(field, value) {
+    this._details = null;
     this._profileRef = "";
     this[field] = value;
     this._modelResult = null;
@@ -501,6 +512,7 @@ class HolabrainDebugPanel extends LitElement {
           <ha-icon icon="mdi:cloud-search-outline"></ha-icon>${t(busy?"debug_loading":"debug_inspect")}
         </button>
       </form>
+      ${applianceInspector(this,devices.find(d=>d.device_ref===this._profileRef))}
       ${this._modelResult ? html`<div id="model-result" class="result" role="status"><div class="body-head"><h3>${this._modelResult.model}</h3>${this._copy(this._modelResult)}</div>
         <p class="help">${this._date(this._modelResult.queried_at)} · ${t("debug_catalog_note")}</p><pre>${json(this._modelResult.profile)}</pre>${this._values(this._modelResult.profile)}
         <button id="open-model-exchange" @click=${()=>{this._view="journal";this._transport="";this._direction="";this._level="";

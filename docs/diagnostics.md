@@ -183,6 +183,26 @@ ended, `heartbeat_timeout` means the next heartbeat was overdue,
 and `session` means the current session changed or was refused. Diagnostics do not
 include the signed stream URL.
 
+### Read cycle settings and firmware information
+
+Select a bound appliance in **Diagnostics → Model profile**. With only one
+appliance it is selected automatically. Editing the model code switches back
+to a catalogue lookup. Return to the paired appliance to inspect its data.
+Opening the panel does not trigger either cloud request.
+
+- **Read cycle settings** requests the E1 programme tables for this appliance.
+  Expand the automatic door opening variants to compare expected time,
+  temperature, stages and excluded extras. The most recent reported temperature
+  comes from the HA snapshot and can refer to an earlier cycle. The table
+  does not add controls or change the capability cache.
+- **Check firmware** requests OTA status and, when model and version are
+  known, release information. Unknown availability means the cloud did not
+  supply a definite answer. HA never downloads an update or starts installation.
+  A reported version alone does not identify a particular control board.
+
+Administrators can also call `holabrain.debug_request` with `config_entry_id`,
+`device_id` and action `wash_config` or `ota`. Omit `parameters` for both.
+
 ### Build and send an appliance request
 
 Open **Diagnostics → HTTP requests** as an administrator. Choose an appliance in
@@ -194,6 +214,9 @@ For a write, choose **Change settings** and select one or more compatible fields
 The form shows their wire keys and allowed codes or numeric ranges. Power and cycle
 switches are separate commands. **Start a wash** uses the dishwasher programme
 composer and requires standby. A wash zone is included only on supported models.
+When changing programmes the composer clears incompatible extras. For example,
+BDW 4150 does not support Power Wash on Rapid. Both the form and HA check
+the selection before submitting it.
 The builder covers registered scalar controls, selected native controls and the
 dishwasher start sequence. Read-only fields and unmodelled appliances cannot be
 used to construct arbitrary commands.

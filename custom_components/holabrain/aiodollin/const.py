@@ -34,6 +34,9 @@ EP_HOME_INDEX: Final = "/v1/appliance/user/home/index?order=1"
 EP_CERT_CREATE: Final = "/v1/certificate/create/app/cert"
 EP_PLUGIN_LATEST: Final = "/v1/product/upgrade/plugin/get/latest"
 EP_FUNCTION_DICT: Final = "/v1/product/function/dict/get"
+EP_DISHWASHER_INDEX: Final = "/midea/open/business/v1/e1/index"
+EP_OTA_STATUS: Final = "/v1/ota/status/get"
+EP_FIRMWARE_LATEST: Final = "/v1/product/upgrade/firmware/get/latest"
 
 # Business `/midea/open/business/v1/*` endpoints use the ToB v2.0 signature.
 EP_DEVICE_COMMAND: Final = "/midea/open/business/v1/device/command/{thing_code}"

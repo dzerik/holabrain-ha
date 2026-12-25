@@ -152,7 +152,7 @@
     },
     "debug_request": {
       "name": "Qurilmaga HTTP so‘rovi",
-      "description": "Mavjud parametrlarni olish, holatni so‘rash yoki tasdiqlangan buyruq yuborish. Dasturni ishga tushirish yuvishni boshlaydi.",
+      "description": "Sozlamalar, holat, yuvish dasturlari yoki OTA maʼlumotlarini olish. Buyruqlar tasdiqlanishi kerak. Dasturni ishga tushirish yuvishni boshlaydi.",
       "fields": {
         "config_entry_id": {
           "name": "HolaBrain hisobi",

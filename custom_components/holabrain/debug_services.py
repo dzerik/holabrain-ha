@@ -84,7 +84,7 @@ _REQUEST_SCHEMA = vol.Schema(
     {
         vol.Required("config_entry_id"): str,
         vol.Required("device_id"): str,
-        vol.Required("action"): vol.In(("schema", "query", "set", "start")),
+        vol.Required("action"): vol.In(("schema", "query", "wash_config", "ota", "set", "start")),
         vol.Optional("parameters", default=dict): vol.All({str: str}, vol.Length(max=16)),
         vol.Optional("confirm", default=False): bool,
     }
@@ -179,18 +179,59 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
         if device is None or entry.entry_id not in device.config_entries:
             invalid_request()
         codes = [
-            code for domain, code in device.identifiers
+            code
+            for domain, code in device.identifiers
             if domain == DOMAIN and code in coordinator.devices
         ]
         if len(codes) != 1:
             invalid_request()
         code = codes[0]
         action, params = call.data["action"], call.data["parameters"]
-        if action in ("schema", "query") and params:
+        if action not in ("set", "start") and params:
             invalid_request()
         if action == "schema":
             return command_schema(coordinator, code)
         try:
+            if action == "ota":
+                info = await coordinator.client.devices.async_get_ota_info(
+                    coordinator.devices[code], language=hass.config.language
+                )
+                return {"response": redact_debug_value(info)}
+            if action == "wash_config":
+                appliance = coordinator.devices[code]
+                if appliance.device_type != "0xE1":
+                    invalid_request()
+                config = await coordinator.client.devices.async_get_wash_config(appliance)
+                cached = (coordinator.data or {}).get(code)
+                profile = coordinator.capability_for(code)
+                keys = (
+                    "modeEU",
+                    "addFuncEU",
+                    "autoDoorOpen",
+                    "washingState",
+                    "realTemp",
+                    "diyWash",
+                    "washTemp",
+                    "rinseTemp",
+                    "strength",
+                    "waterLevel",
+                    "remainTimeH",
+                    "remainTimeL",
+                    "power",
+                )
+                return {
+                    "response": redact_debug_value(
+                        {
+                            "sn8Config": config,
+                            "cloudMode": profile.option_values("cloudMode") if profile else [],
+                            "observed": {
+                                k: cached.get(k)
+                                for k in keys
+                                if cached is not None and cached.get(k) is not None
+                            },
+                        }
+                    )
+                }
             if action == "query":
                 state = await coordinator.client.devices.async_get_state(code)
                 return {"response": redact_debug_value(dict(state.attributes))}

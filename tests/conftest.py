@@ -366,6 +366,12 @@ class FakeCloud:
             return self._dispatch(
                 self.STATISTICS, path, payload, self._statistics, request
             )
+        if path == "/v1/ota/status/get":
+            return self._dispatch("ota_status", path, payload, self._query, request)
+        if path == "/v1/product/upgrade/firmware/get/latest":
+            return self._dispatch("firmware", path, payload, self._query, request)
+        if path == "/midea/open/business/v1/e1/index":
+            return self._dispatch("wash_config", path, payload, self._query, request)
         if "/appliance/query/" in path:
             return self._dispatch(self.QUERY, path, payload, self._query, request)
         if "/device/command/" in path:
