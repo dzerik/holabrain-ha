@@ -9,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HolabrainConfigEntry
 from .entity import HolabrainEntity
-from .helpers import async_add_with_discovery, build_entities
+from .helpers import async_add_with_discovery, build_entities, number_max
 from .oven import build_oven_entities
 from .registry import NumberSpec
 
@@ -52,13 +52,7 @@ class HolabrainNumber(HolabrainEntity, NumberEntity):
         self._attr_entity_category = spec.entity_category
 
     def _resolve_max(self) -> float:
-        if self._spec.max_from_gear:
-            profile = self._capability
-            if profile is not None:
-                gear = profile.gear_max(self._spec.max_from_gear)
-                if gear:
-                    return gear
-        return self._spec.native_max
+        return number_max(self.coordinator, self._thing_code, self._spec)
 
     @property
     def native_value(self) -> float | None:

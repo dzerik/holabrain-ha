@@ -176,6 +176,9 @@
     "debug_capture": {
       "service": "mdi:record-circle-outline"
     },
+    "debug_request": {
+      "service": "mdi:code-json"
+    },
     "mqtt_publish": {
       "service": "mdi:send"
     },

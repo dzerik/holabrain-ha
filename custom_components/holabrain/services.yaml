@@ -157,6 +157,35 @@ mqtt_subscription_probe:
         config_entry:
           integration: holabrain
 
+debug_request:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: holabrain
+    action:
+      required: true
+      selector:
+        select:
+          options:
+            - schema
+            - query
+            - set
+            - start
+    parameters:
+      selector:
+        object:
+    confirm:
+      default: false
+      selector:
+        boolean:
+
 mqtt_publish:
   fields:
     config_entry_id:

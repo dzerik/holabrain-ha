@@ -150,6 +150,32 @@
         }
       }
     },
+    "debug_request": {
+      "name": "Appliance HTTP request",
+      "description": "Read supported parameters, query state or send a confirmed command. Starting a cycle operates the appliance.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain account",
+          "description": "HolaBrain account."
+        },
+        "device_id": {
+          "name": "Appliance",
+          "description": "Appliance."
+        },
+        "action": {
+          "name": "Request type",
+          "description": "Request type."
+        },
+        "parameters": {
+          "name": "Wire parameters",
+          "description": "Select writable keys and use their string values."
+        },
+        "confirm": {
+          "name": "Confirm command",
+          "description": "Confirm command."
+        }
+      }
+    },
     "mqtt_publish": {
       "name": "Publish MQTT message",
       "description": "Publish once through the active cloud connection. Broker confirmation does not confirm appliance execution.",
@@ -690,6 +716,12 @@
     },
     "debug_invalid_duration": {
       "message": "Capture duration must be between 1 and 60 minutes."
+    },
+    "debug_request_invalid": {
+      "message": "Select an available appliance and confirm valid parameters for its current state."
+    },
+    "debug_request_failed": {
+      "message": "The cloud request failed. Check the transport journal and appliance state before retrying."
     },
     "debug_invalid_payload": {
       "message": "Invalid payload: use valid JSON or UTF-8 text up to 64 KiB."

@@ -150,6 +150,32 @@
         }
       }
     },
+    "debug_request": {
+      "name": "Qurilmaga HTTP so‘rovi",
+      "description": "Mavjud parametrlarni olish, holatni so‘rash yoki tasdiqlangan buyruq yuborish. Dasturni ishga tushirish yuvishni boshlaydi.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        },
+        "device_id": {
+          "name": "Qurilma",
+          "description": "Qurilma."
+        },
+        "action": {
+          "name": "So‘rov turi",
+          "description": "So‘rov turi."
+        },
+        "parameters": {
+          "name": "Buyruq parametrlari",
+          "description": "Yozish mumkin bo‘lgan kalitlarni va ularning qiymatlarini satr sifatida kiriting."
+        },
+        "confirm": {
+          "name": "Buyruqni tasdiqlash",
+          "description": "Buyruqni tasdiqlash."
+        }
+      }
+    },
     "mqtt_publish": {
       "name": "MQTT xabarini yuborish",
       "description": "Faol bulut ulanishi orqali bir marta yuborish. Broker tasdigʻi qurilma bajarganini anglatmaydi.",
@@ -690,6 +716,12 @@
     },
     "debug_invalid_duration": {
       "message": "Yozish davomiyligi 1 dan 60 daqiqagacha boʻlishi kerak."
+    },
+    "debug_request_invalid": {
+      "message": "Qurilmaning mavjudligi, parametrlari va buyruq tasdig‘ini tekshiring."
+    },
+    "debug_request_failed": {
+      "message": "Bulutga so‘rov bajarilmadi. Qayta urinishdan oldin almashuv jurnali va qurilma holatini tekshiring."
     },
     "debug_invalid_payload": {
       "message": "Xabar notoʻgʻri: 64 KiB gacha JSON yoki UTF-8 matni kerak."

@@ -4,9 +4,14 @@ Use one account owner. Stop the integration before running another client agains
 the same account. Signing in can displace an existing session, including the phone.
 The managed connection is opt-in. HA keeps its own scheduler and cooperative mode.
 
-Run this example with Python 3.12+ from the repository root. Add
-`custom_components/holabrain` to `PYTHONPATH` to import the standalone package.
-Provide account credentials through your application's normal secret store.
+Use Python 3.12+ and install the client dependencies in a virtual environment.
+From the repository root, save the example as `watch.py` and provide credentials
+through your application's normal secret store.
+
+```bash
+python -m pip install httpx cryptography
+PYTHONPATH=custom_components/holabrain python watch.py
+```
 
 ```python
 import asyncio

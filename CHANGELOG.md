@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone Python programs can use [DollinClient.connect()](docs/standalone.md)
   to read device snapshots, follow SSE updates, renew the session and optionally
   poll without Home Assistant.
+- Administrators can use Diagnostics → HTTP requests to query one appliance,
+  select supported command parameters, preview and copy the JSON, and confirm
+  delivery to the cloud. The transport journal shows HTTP exchanges and incoming
+  SSE events. The SSE section also reports connection count and disconnect reason.
 
 ### Fixed
 

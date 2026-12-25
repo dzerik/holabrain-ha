@@ -376,3 +376,51 @@ async def test_disconnect_reason_survives_retry_without_session_data(monkeypatch
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_standalone_snapshots_heartbeat_eof_resume_and_clean_exit(monkeypatch):
+    from custom_components.holabrain.aiodollin.transport import sse
+
+    monkeypatch.setattr(sse, "_RETRY_SECONDS", 0.01)
+    offsets, paths = [], []
+    resumed = Feed(ACK, {"event_type": 0}, STATUS)
+
+    def serve(request):
+        offsets.append(request.url.params["offset"])
+        if len(offsets) == 1:
+            raw = "".join(
+                "data: " + json.dumps(event) + "\n\n"
+                for event in (ACK, {"event_type": 0}, {"event_type": 0}, STATUS)
+            )
+            return httpx.Response(200, text=raw, headers={"content-type": "text/event-stream"})
+        return stream(resumed)
+
+    def api(request):
+        paths.append(request.url.path)
+        if request.url.path.endswith("/home/index"):
+            result = [{"thingCode": "314", "deviceType": "0xE1", "online": 1}]
+        elif request.url.path.endswith("/query/314"):
+            result = {"query": {"realTemp": "27", "doorstatus": "0"}}
+        else:
+            return area(request)
+        return httpx.Response(200, json={"code": 0, "data": result})
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **kw: httpx.MockTransport(serve))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as http:
+        client = DollinClient.create(http, InMemoryTokenStore(SESSION))
+        async with asyncio.timeout(2), client.connect(poll_interval=None) as conn:
+            events = conn.events()
+            assert (await anext(events)).fields["realTemp"] == "27"
+            pushed = await anext(events)
+            assert pushed.source == "sse"
+            assert pushed.fields == {"realTemp": "29", "doorstatus": "0"}
+            await resumed.idle.wait()
+            assert paths[0].endswith("/home/index") and paths[1].endswith("/query/314")
+            assert offsets == ["0", "13"]
+            stats = conn.diagnostics()["sse"]
+            assert stats["heartbeats"] == 3 and stats["connections"] == 2
+            assert stats["last_disconnect"] == "eof"
+            assert stats["duplicates"] == 1
+            with pytest.raises(RuntimeError):
+                await client.sse.async_run(lambda _: True)
+        assert not http.is_closed and not client.sse.running and resumed.closed

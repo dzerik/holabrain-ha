@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import HolabrainConfigEntry
 from .dishwasher import build_dishwasher_entities
 from .entity import HolabrainEntity
-from .helpers import async_add_with_discovery, build_entities
+from .helpers import async_add_with_discovery, build_entities, select_options
 from .oven import build_oven_entities
 from .registry import SelectSpec
 
@@ -54,15 +54,7 @@ class HolabrainSelect(HolabrainEntity, SelectEntity):
         self._attr_options = list(self._label_to_code)
 
     def _resolve_options(self) -> dict[str, str]:
-        source = self._spec.options_from_capability
-        if source:
-            profile = self._capability
-            if profile is None:
-                return {}
-            if source == "mode":
-                return dict(profile.mode_codes())
-            return {value: value for value in profile.option_values(source)}
-        return dict(self._spec.options)
+        return select_options(self.coordinator, self._thing_code, self._spec)
 
     @property
     def current_option(self) -> str | None:

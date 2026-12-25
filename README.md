@@ -594,6 +594,8 @@ be addressed promptly.
 - [Automation examples](docs/automations.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Collecting diagnostics](docs/diagnostics.md)
+- [Build an HTTP request and compare SSE events](docs/diagnostics.md#build-and-send-an-appliance-request)
+- [Use the Python client without Home Assistant](docs/standalone.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)

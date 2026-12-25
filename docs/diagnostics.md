@@ -178,6 +178,50 @@ decoded status and availability. The journal excludes the access URL, account he
 and event envelope. The heartbeat clock tracks the stream independently of appliances.
 A missing stream leaves the HTTP and MQTT clients running.
 
+The last disconnect reason survives a successful reconnect. `eof` means the stream
+ended, `heartbeat_timeout` means the next heartbeat was overdue,
+and `session` means the current session changed or was refused. Diagnostics do not
+include the signed stream URL.
+
+### Build and send an appliance request
+
+Open **Diagnostics → HTTP requests** as an administrator. Choose an appliance in
+the selected account. Loading the controls reads the local capability profile.
+It does not send anything to the cloud. Select **Read status** to query just that
+appliance. The panel displays its normalized, redacted state.
+
+For a write, choose **Change settings** and select one or more compatible fields.
+The form shows their wire keys and allowed codes or numeric ranges. Power and cycle
+switches are separate commands. **Start a wash** uses the dishwasher programme
+composer and requires standby. A wash zone is included only on supported models.
+The builder covers registered scalar controls, selected native controls and the
+dishwasher start sequence. Read-only fields and unmodelled appliances cannot be
+used to construct arbitrary commands.
+
+Check the generated JSON and the target before confirming. **Sending operates the
+real appliance.** The server rechecks the account, device, model limits and write
+guards. Changing a value clears confirmation. A successful response means cloud
+acceptance. Check the subsequent state before trying again.
+
+To inspect delivery, start capture before sending, then open the journal. The
+appliance filter follows your selection. Commands go over HTTP. SSE only receives
+events, and its separate acknowledgement endpoint is managed by the client.
+Events can be absent, delayed or unrelated to a request.
+
+For an offline schema lookup in **Developer tools → Actions**, use
+
+```yaml
+action: holabrain.debug_request
+data:
+  config_entry_id: YOUR_ENTRY_ID
+  device_id: YOUR_HA_DEVICE_ID
+  action: schema
+```
+
+The same action accepts `query`, `set` and `start`. The latter two require
+`confirm: true` and a `parameters` mapping of approved keys to string values.
+For `start`, supply all keys in `start` and omit the automatic `start_fixed` fields.
+
 ### Capture transport events through actions
 
 Administrators can open the event journal under **Diagnostics** in the HolaBrain panel.

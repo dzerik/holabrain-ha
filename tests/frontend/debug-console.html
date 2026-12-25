@@ -85,6 +85,17 @@ function backend() {
         else state.active = data.action === "start";
         return {response: {active: state.active, expires_at: state.active ? "2030-01-01T10:00:00Z" : null}};
       }
+      if (request.service === "debug_request") {
+        if (data.action === "schema") return {response:{
+          fields:{power:{choices:{on:"1",off:"0"},alone:true},
+            runState:{choices:{on:"1",off:"2"},alone:true},autoDoorOpen:{choices:{on:"1",off:"2"}},
+            distributorGear:{min:1,max:4,step:1},softWaterGear:{min:1,max:6,step:1}},
+          start:{modeEU:{choices:{rapid:"7",eco:"4"}},addFuncEU:{choices:{none:"0"}}},
+          start_fixed:{power:"3"}
+        }};
+        if (data.action === "query") return {response:{response:{realTemp:"29"}}};
+        return {response:{accepted:true,instruction:data.parameters}};
+      }
       if (request.service === "mqtt_publish") {
         if (state.failPublish) throw new Error("Delivery unknown: confirmation timeout");
         return {response: {mid: 42, qos: data.qos, retain: data.retain,
@@ -140,6 +151,50 @@ window.runDebugChecks = async () => {
   assert(element("sse-status")?.textContent.includes("Connected"), "SSE readiness is separate");
   assert(element("sse-messages")?.textContent.includes("1/2"), "SSE applied and received counts");
   assert(element("view-entities").getAttribute("aria-pressed") === "true", "Entities first");
+  await click("view-requests");
+  await until(() => element("request-send") && !element("request-send").disabled, "Single appliance loads");
+  const requests = () => state.calls.filter(c=>c.request.service==="debug_request").map(c=>c.request.service_data);
+  const wasRecording = state.active;
+  await click("request-capture");
+  await until(() => state.active !== wasRecording && !element("request-capture").disabled &&
+    element("request-hint").textContent.includes(state.active ? "Recording" : "Start capture"),
+    "Request trace hint reflects recording");
+  await click("request-capture");
+  await until(() => state.active === wasRecording && !element("request-capture").disabled,
+    "Restore original capture state");
+  const preview = () => JSON.parse(element("request-json").textContent);
+  assert(requests().every(r=>r.action==="schema") && preview().query==="1","No automatic cloud queries");
+  await click("request-send");
+  await until(() => element("request-response")?.textContent.includes("29"), "Status available without capture");
+  await edit("request-action","set","change");
+  await click("include-distributorGear");
+  assert(element("include-power").disabled,"Separate power and configuration");
+  await edit("param-distributorGear","5");
+  assert(element("request-send").disabled,"Reject out of range values");
+  await edit("param-distributorGear","3");
+  await click("include-softWaterGear");
+  await edit("param-softWaterGear","4");
+  assert(preview().instruction.distributorGear==="3" && preview().instruction.softWaterGear==="4",
+    "Typed multi-field preview");
+  await click("request-confirm");
+  await edit("param-softWaterGear","5");
+  assert(!element("request-confirm").checked && element("request-send").disabled,"Changes revoke confirmation");
+  await click("request-confirm");
+  await click("request-send");
+  await until(() => element("request-accepted"), "Accepted by cloud");
+  const sent = requests().at(-1);
+  assert(sent.device_id==="device-a" && sent.config_entry_id==="entry-a" && sent.confirm &&
+    sent.parameters.softWaterGear==="5" && !sent.parameters.power,"Exact target and parameters");
+  assert(element("request-send").disabled, "No repeat without confirmation");
+  await edit("request-action","start","change");
+  await edit("param-modeEU","7","change");
+  await edit("param-addFuncEU","0","change");
+  assert(preview().instruction.power==="3" && preview().instruction.modeEU==="7" &&
+    !("washArea" in preview().instruction),"No unavailable parameters in composed programme");
+  await click("request-journal");
+  assert(element("device").value==="appliance-demo-a", "Open exchange for the current appliance");
+  await edit("device","","change");
+  checks.push("local schema, query, multi-key commands, confirmation, programme and journal");
   await click("view-journal");
   assert(element("start-capture").getClientRects().length && !element("send").getClientRects().length,
     "Journal separates recording from publishing");
@@ -284,6 +339,7 @@ window.runDebugChecks = async () => {
   await until(() => state.release, "Old account request is held");
   await edit("account", "entry-b", "change");
   assert(!element("model-result")?.textContent.includes("MODEL002"), "Account switch clears previous model result");
+  assert(!element("param-modeEU"),"Account switch drops the previous appliance draft");
   await until(() => element("topic-choice")?.querySelector('option[value="demo/b/dev"]'), "New account loads while old request waits");
   state.hold = null;
   state.release();

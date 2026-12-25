@@ -1,4 +1,4 @@
-"""Administrator tools inspect cloud metadata without changing attached appliances."""
+"""Administrator-only diagnostics and explicit, validated device requests."""
 
 from __future__ import annotations
 
@@ -9,12 +9,14 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .aiodollin.exceptions import DollinError
 from .const import DOMAIN
 from .debug import get_debug_manager
+from .debug_commands import build_instruction, command_schema, invalid_request
 from .redaction import redact_debug_value
 
 _SERVICES_READY = f"{DOMAIN}_debug_services"
@@ -78,6 +80,15 @@ _CAPTURE_SCHEMA = vol.Schema(
     }
 )
 _PROBE_SCHEMA = vol.Schema({vol.Required("config_entry_id"): str})
+_REQUEST_SCHEMA = vol.Schema(
+    {
+        vol.Required("config_entry_id"): str,
+        vol.Required("device_id"): str,
+        vol.Required("action"): vol.In(("schema", "query", "set", "start")),
+        vol.Optional("parameters", default=dict): vol.All({str: str}, vol.Length(max=16)),
+        vol.Optional("confirm", default=False): bool,
+    }
+)
 _PUBLISH_SCHEMA = vol.Schema(
     {
         vol.Required("config_entry_id"): str,
@@ -161,6 +172,38 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
         entry = _loaded_entry(hass, call.data["config_entry_id"])
         return await entry.runtime_data.coordinator.async_probe_mqtt_subscription()
 
+    async def debug_request(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded_entry(hass, call.data["config_entry_id"])
+        coordinator = entry.runtime_data.coordinator
+        device = dr.async_get(hass).async_get(call.data["device_id"])
+        if device is None or entry.entry_id not in device.config_entries:
+            invalid_request()
+        codes = [
+            code for domain, code in device.identifiers
+            if domain == DOMAIN and code in coordinator.devices
+        ]
+        if len(codes) != 1:
+            invalid_request()
+        code = codes[0]
+        action, params = call.data["action"], call.data["parameters"]
+        if action in ("schema", "query") and params:
+            invalid_request()
+        if action == "schema":
+            return command_schema(coordinator, code)
+        try:
+            if action == "query":
+                state = await coordinator.client.devices.async_get_state(code)
+                return {"response": redact_debug_value(dict(state.attributes))}
+            if not call.data["confirm"]:
+                invalid_request()
+            instruction = build_instruction(coordinator, code, action, params)
+            await coordinator.async_send_instruction(code, instruction)
+        except DollinError as error:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="debug_request_failed"
+            ) from error
+        return {"accepted": True, "instruction": instruction}
+
     async def mqtt_publish(call: ServiceCall) -> ServiceResponse:
         entry = _loaded_entry(hass, call.data["config_entry_id"])
         try:
@@ -188,6 +231,7 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
     for service, handler, schema, response in (
         ("debug_info", debug_info, _INFO_SCHEMA, SupportsResponse.ONLY),
         ("debug_capture", debug_capture, _CAPTURE_SCHEMA, SupportsResponse.OPTIONAL),
+        ("debug_request", debug_request, _REQUEST_SCHEMA, SupportsResponse.ONLY),
         ("mqtt_publish", mqtt_publish, _PUBLISH_SCHEMA, SupportsResponse.OPTIONAL),
         ("mqtt_subscription_probe", mqtt_subscription_probe, _PROBE_SCHEMA, SupportsResponse.ONLY),
     ):

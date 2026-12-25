@@ -51,6 +51,16 @@ def build_start_instruction(
     return instruction
 
 
+def available_programs(
+    coordinator: HolabrainCoordinator, thing_code: str, cfg: DishwasherConfig
+) -> dict[str, str]:
+    """Limit the category table to the programme names and codes from this profile."""
+    profile = coordinator.capability_for(thing_code)
+    codes = profile.mode_codes() if profile is not None else {}
+    available = {label: code for label, code in codes.items() if label in cfg.programs}
+    return available or dict(cfg.programs)
+
+
 def build_dishwasher_entities(
     coordinator: HolabrainCoordinator, platform: Platform, seen: set[str] | None = None
 ) -> list[Entity]:
@@ -61,7 +71,7 @@ def build_dishwasher_entities(
             continue
         if platform is Platform.SELECT:
             entities.append(HolabrainDishwasherProgram(coordinator, thing_code, cfg))
-            if _available_extras(coordinator, thing_code, cfg):
+            if available_extras(coordinator, thing_code, cfg):
                 entities.append(HolabrainDishwasherExtra(coordinator, thing_code, cfg))
             if supports(coordinator, thing_code, cfg.zone_capability):
                 entities.append(HolabrainDishwasherZone(coordinator, thing_code, cfg))
@@ -70,7 +80,7 @@ def build_dishwasher_entities(
     return entities
 
 
-def _available_extras(
+def available_extras(
     coordinator: HolabrainCoordinator, thing_code: str, cfg: DishwasherConfig
 ) -> dict[str, str]:
     """Extra options this model advertises, as ``label -> code``."""
@@ -107,18 +117,7 @@ class _DishwasherEntity(HolabrainEntity):
         self.coordinator.async_stage(self._thing_code, values)
 
     def _programs(self) -> dict[str, str]:
-        """Programmes this model offers.
-
-        The capability profile carries the model's own programme table, which is a subset of
-        the category's: offering a programme the appliance does not have would produce a
-        command it refuses.
-        """
-        profile = self._capability
-        codes = profile.mode_codes() if profile is not None else {}
-        available = {
-            label: code for label, code in codes.items() if label in self._cfg.programs
-        }
-        return available or dict(self._cfg.programs)
+        return available_programs(self.coordinator, self._thing_code, self._cfg)
 
 
 class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
@@ -164,7 +163,7 @@ class HolabrainDishwasherExtra(_DishwasherEntity, SelectEntity):
     def _choices(self) -> dict[str, str]:
         return {
             "none": self._cfg.no_extra_code,
-            **_available_extras(self.coordinator, self._thing_code, self._cfg),
+            **available_extras(self.coordinator, self._thing_code, self._cfg),
         }
 
     @property
