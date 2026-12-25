@@ -99,7 +99,7 @@ async def test_start_uses_composer_and_current_guards(hass, setup_integration, c
     cloud.states[DISHWASHER_CODE].update(power="1", doorstatus="0")
     cloud.capabilities[DISHWASHER_MODEL] += ["alternate_wash", "power_wash"]
     assert await setup_integration()
-    params = {"modeEU": "7", "addFuncEU": "4", "washArea": "3"}
+    params = {"modeEU": "4", "addFuncEU": "4", "washArea": "3"}
     with pytest.raises(ServiceValidationError) as exc:
         await request(hass, config_entry, "start", parameters=params, confirm=True)
     assert exc.value.translation_key == "door_open"
@@ -149,3 +149,88 @@ async def test_no_cycle_from_running_state(hass, setup_integration, config_entry
     with pytest.raises(ServiceValidationError):
         await request(hass, config_entry, "start", parameters=params, confirm=True)
     assert not cloud.instructions
+
+
+@pytest.mark.parametrize(
+    ("modes", "codes", "extra", "expected"),
+    [
+        (
+            ["normal", "glass"],
+            {"normal": "3", "glass": "5"},
+            {},
+            {"universal": "3", "delicate": "5"},
+        ),
+        (
+            ["normal", "glass"],
+            {"universal": "3", "glass": "9", "party": "12"},
+            {},
+            {"universal": "3", "delicate": "9"},
+        ),
+        (
+            ["glass"],
+            {"glass": "5", "hygiene": "15", "hygiene72": "15", "auto": "1"},
+            {"cloudMode": ["auto", "hygiene72"]},
+            {"delicate": "5", "auto": "1", "hygiene": "15"},
+        ),
+        (["unrecognized"], {"unrecognized": "42"}, {}, {}),
+    ],
+)
+async def test_profile_programmes(
+    hass, setup_integration, config_entry, cloud, modes, codes, extra, expected
+):
+    cloud.capabilities[DISHWASHER_MODEL] = [{"mode": modes, "modelValue": [codes], **extra}]
+    cloud.states[DISHWASHER_CODE].update(modeEU="3", power="1")
+    assert await setup_integration()
+    response = await request(hass, config_entry)
+    assert response["start"].get("modeEU", {}).get("choices", {}) == expected
+    state = hass.states.get("select.dishwasher_programme")
+    assert state.attributes["options"] == list(expected)
+    if "universal" in expected:
+        assert state.state == "universal"
+    if not expected:
+        assert not response["start"]
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                "button", "press", {"entity_id": "button.dishwasher_start_cycle"}, blocking=True
+            )
+        assert not cloud.instructions
+
+
+async def test_cycle_extras_follow_the_programme(hass, setup_integration, config_entry, cloud):
+    cloud.states[DISHWASHER_CODE].update(power="1", doorstatus="1", modeEU="4")
+    cloud.capabilities[DISHWASHER_MODEL] += ["power_wash", "extra_drying", "turbo_speed"]
+    assert await setup_integration()
+    schema = await request(hass, config_entry)
+    assert schema["extras_by_program"]["7"] == {"none": "0"}
+    assert schema["extras_by_program"]["3"] == {
+        "none": "0",
+        "extra_drying": "1",
+        "turbo_speed": "6",
+    }
+    assert schema["extras_by_program"]["4"]["power_wash"] == "4"
+
+    for mode in ("7", "3", "8"):
+        with pytest.raises(ServiceValidationError):
+            await request(
+                hass,
+                config_entry,
+                "start",
+                confirm=True,
+                parameters={"modeEU": mode, "addFuncEU": "4"},
+            )
+    assert not cloud.instructions
+
+    async def select(entity, option):
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": entity, "option": option}, blocking=True
+        )
+
+    extra = "select.dishwasher_extra_option"
+    await select(extra, "power_wash")
+    await select("select.dishwasher_programme", "rapid")
+    assert hass.states.get(extra).attributes["options"] == ["none"]
+    assert hass.states.get(extra).state == "none"
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.dishwasher_start_cycle"}, blocking=True
+    )
+    assert cloud.instructions[-1][1]["addFuncEU"] == "0"

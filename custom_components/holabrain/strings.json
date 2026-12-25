@@ -660,6 +660,9 @@
     "no_cook_mode": {
       "message": "Select a cooking mode before starting the oven."
     },
+    "incompatible_extra": {
+      "message": "The selected option is unavailable for this programme. Choose another option or clear it."
+    },
     "no_program": {
       "message": "Select a programme before starting the dishwasher."
     },

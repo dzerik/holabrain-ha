@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restore dishwasher programmes reported under alternate names and include
+  cloud programmes once per wire code. Clear incompatible options on programme
+  changes and check model restrictions again before starting a wash.
 - Align the model inspector with the rest of Diagnostics. Keep appliance filters,
   snapshots and capture status in the journal. Select a sole appliance automatically
   and preserve manual model searches across refreshes and filter changes.

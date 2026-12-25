@@ -54,9 +54,16 @@ def command_schema(coordinator: HolabrainCoordinator, code: str) -> dict[str, An
             fields[select.command_key] = {"choices": choices}
 
     if cfg := category.dishwasher:
-        start[cfg.mode_key] = {"choices": available_programs(coordinator, code, cfg)}
+        modes = available_programs(coordinator, code, cfg)
+        if not modes:
+            return schema
+        start[cfg.mode_key] = {"choices": modes}
         extras = available_extras(coordinator, code, cfg)
         start[cfg.extra_key] = {"choices": {"none": cfg.no_extra_code, **extras}}
+        schema["extras_by_program"] = {
+            value: {"none": cfg.no_extra_code, **available_extras(coordinator, code, cfg, value)}
+            for value in modes.values()
+        }
         if supports(coordinator, code, cfg.zone_capability):
             start[cfg.zone_key] = {"choices": dict(cfg.zones)}
         schema["start_fixed"] = {cfg.power_key: cfg.start_value}
@@ -117,6 +124,11 @@ def build_instruction(
         context.check_writable()
         if coordinator.machine_state(code) != "standby":
             invalid_request()
+        extras = schema["extras_by_program"][parameters[cfg.mode_key]]
+        if parameters[cfg.extra_key] not in extras.values():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="incompatible_extra"
+            )
         return build_start_instruction(
             cfg,
             program_code=parameters[cfg.mode_key],

@@ -71,7 +71,9 @@ export function requestBuilder(panel) {
   const {id, action, schema, parameters, confirmed, result} = draft;
   const device = devices(panel).find(d => d.device_id === id);
   const writing = action !== "query", start = action === "start";
-  const fields = (start ? schema?.start : schema?.fields) || {};
+  const fields = {...(start ? schema?.start : schema?.fields)};
+  const extras = start && schema?.extras_by_program?.[parameters.modeEU];
+  if (extras) fields.addFuncEU = {choices:extras};
   const keys = Object.keys(parameters);
   const complete = !writing || (keys.length && keys.every(k=>valid(fields[k], parameters[k])) &&
     (!start || keys.length === Object.keys(fields).length));
@@ -80,6 +82,11 @@ export function requestBuilder(panel) {
   const enabled = device && schema && !busy && complete && (!writing || (confirmed && device.online));
   const edit = changes => {
     panel._error = "";
+    const next = changes.parameters;
+    const allowed = start && schema?.extras_by_program?.[next?.modeEU];
+    if (allowed && next.addFuncEU && !Object.values(allowed).includes(next.addFuncEU)) {
+      next.addFuncEU = allowed.none;
+    }
     panel._draft = {...draft,confirmed:false,result:null,...changes};
   };
   const send = () => {

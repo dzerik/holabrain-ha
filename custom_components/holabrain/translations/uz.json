@@ -660,6 +660,9 @@
     "no_cook_mode": {
       "message": "Pechni ishga tushirishdan oldin pishirish rejimini tanlang."
     },
+    "incompatible_extra": {
+      "message": "Bu parametr tanlangan dastur uchun mavjud emas. Boshqa parametrni tanlang yoki uni oʻchiring."
+    },
     "no_program": {
       "message": "Idish yuvish mashinasini ishga tushirishdan oldin dasturni tanlang."
     },

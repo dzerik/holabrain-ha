@@ -18,6 +18,7 @@ from homeassistant.const import Platform
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 
+from .aiodollin.dishwasher import compatible_extra, programmes
 from .const import DOMAIN
 from .coordinator import HolabrainCoordinator
 from .entity import HolabrainEntity
@@ -55,10 +56,7 @@ def available_programs(
     coordinator: HolabrainCoordinator, thing_code: str, cfg: DishwasherConfig
 ) -> dict[str, str]:
     """Limit the category table to the programme names and codes from this profile."""
-    profile = coordinator.capability_for(thing_code)
-    codes = profile.mode_codes() if profile is not None else {}
-    available = {label: code for label, code in codes.items() if label in cfg.programs}
-    return available or dict(cfg.programs)
+    return programmes(coordinator.capability_for(thing_code), cfg.programs)
 
 
 def build_dishwasher_entities(
@@ -81,13 +79,22 @@ def build_dishwasher_entities(
 
 
 def available_extras(
-    coordinator: HolabrainCoordinator, thing_code: str, cfg: DishwasherConfig
+    coordinator: HolabrainCoordinator,
+    thing_code: str,
+    cfg: DishwasherConfig,
+    program_code: str | None = None,
 ) -> dict[str, str]:
-    """Extra options this model advertises, as ``label -> code``."""
+    """Filter advertised extras by the selected programme when one is known."""
+    programme = None
+    if program_code is not None:
+        modes = available_programs(coordinator, thing_code, cfg)
+        programme = next((name for name, value in modes.items() if value == program_code), None)
+    model = coordinator.devices[thing_code].model
     return {
         label: code
         for label, (code, capability) in cfg.extras.items()
         if supports(coordinator, thing_code, capability)
+        and compatible_extra(model, programme, label)
     }
 
 
@@ -119,6 +126,12 @@ class _DishwasherEntity(HolabrainEntity):
     def _programs(self) -> dict[str, str]:
         return available_programs(self.coordinator, self._thing_code, self._cfg)
 
+    def _extras(self, program_code: str | None) -> dict[str, str]:
+        return {
+            "none": self._cfg.no_extra_code,
+            **available_extras(self.coordinator, self._thing_code, self._cfg, program_code),
+        }
+
 
 class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
     """The wash programme to run."""
@@ -145,7 +158,11 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         code = self._programs().get(option)
         if code is not None:
-            self._stage({self._cfg.mode_key: code})
+            values = {self._cfg.mode_key: code}
+            extra = self._staged_or_reported(self._cfg.extra_key)
+            if extra and extra not in self._extras(code).values():
+                values[self._cfg.extra_key] = self._cfg.no_extra_code
+            self._stage(values)
 
 
 class HolabrainDishwasherExtra(_DishwasherEntity, SelectEntity):
@@ -161,10 +178,7 @@ class HolabrainDishwasherExtra(_DishwasherEntity, SelectEntity):
         super().__init__(coordinator, thing_code, cfg, cfg.extra_key, "extra_option")
 
     def _choices(self) -> dict[str, str]:
-        return {
-            "none": self._cfg.no_extra_code,
-            **available_extras(self.coordinator, self._thing_code, self._cfg),
-        }
+        return self._extras(self._staged_or_reported(self._cfg.mode_key))
 
     @property
     def options(self) -> list[str]:
@@ -222,7 +236,7 @@ class HolabrainDishwasherStart(_DishwasherEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         program_code = self._staged_or_reported(self._cfg.mode_key)
-        if program_code is None:
+        if program_code not in self._programs().values():
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="no_program"
             )
@@ -233,6 +247,12 @@ class HolabrainDishwasherStart(_DishwasherEntity, ButtonEntity):
                 translation_domain=DOMAIN, translation_key="door_open"
             )
 
+        extra = self._staged_or_reported(self._cfg.extra_key) or self._cfg.no_extra_code
+        if extra not in self._extras(program_code).values():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="incompatible_extra"
+            )
+
         zone_code = None
         if supports(self.coordinator, self._thing_code, self._cfg.zone_capability):
             zone_code = self._staged_or_reported(self._cfg.zone_key) or self._cfg.default_zone
@@ -241,8 +261,7 @@ class HolabrainDishwasherStart(_DishwasherEntity, ButtonEntity):
             build_start_instruction(
                 self._cfg,
                 program_code=program_code,
-                extra_code=self._staged_or_reported(self._cfg.extra_key)
-                or self._cfg.no_extra_code,
+                extra_code=extra,
                 zone_code=zone_code,
             )
         )

@@ -90,7 +90,8 @@ function backend() {
           fields:{power:{choices:{on:"1",off:"0"},alone:true},
             runState:{choices:{on:"1",off:"2"},alone:true},autoDoorOpen:{choices:{on:"1",off:"2"}},
             distributorGear:{min:1,max:4,step:1},softWaterGear:{min:1,max:6,step:1}},
-          start:{modeEU:{choices:{rapid:"7",eco:"4"}},addFuncEU:{choices:{none:"0"}}},
+          start:{modeEU:{choices:{rapid:"7",eco:"4"}},addFuncEU:{choices:{none:"0",power_wash:"4"}}},
+          extras_by_program:{"4":{none:"0",power_wash:"4"},"7":{none:"0"}},
           start_fixed:{power:"3"}
         }};
         if (data.action === "query") return {response:{response:{realTemp:"29"}}};
@@ -217,7 +218,13 @@ window.runDebugChecks = async () => {
     sent.parameters.softWaterGear==="5" && !sent.parameters.power,"Exact target and parameters");
   assert(element("request-send").disabled, "No repeat without confirmation");
   await edit("request-action","start","change");
+  await edit("param-modeEU","4","change");
+  await edit("param-addFuncEU","4","change");
+  await click("request-confirm");
   await edit("param-modeEU","7","change");
+  assert(!element("param-addFuncEU").querySelector('[value="4"]') &&
+    element("param-addFuncEU").value==="0" && !element("request-confirm").checked,
+    "Changing to Rapid clears Power Wash and confirmation");
   await edit("param-addFuncEU","0","change");
   assert(preview().instruction.power==="3" && preview().instruction.modeEU==="7" &&
     !("washArea" in preview().instruction),"No unavailable parameters in composed programme");
