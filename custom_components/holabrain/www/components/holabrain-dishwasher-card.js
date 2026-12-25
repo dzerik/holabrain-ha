@@ -1,11 +1,8 @@
 /**
  * <holabrain-dishwasher-card> — the full view of one dishwasher.
  *
- * Layout follows the companion app: a hero block with the derived machine
- * status, the running programme and the time left; the stage strip underneath;
- * then the primary actions, the options, the consumables and finally the
- * lifetime statistics. Every value comes from a regular Home Assistant entity
- * and every action is a plain service call.
+ * Programme controls precede supplies. Wider cards place these groups side by
+ * side and narrow Lovelace cards stack them. All commands go through HA.
  *
  * Sections whose entities are absent (a model without salt sensing, statistics
  * entities left disabled) are simply skipped, so the same card serves every
@@ -36,6 +33,9 @@ const HANDLED_ROLES = [
   "auto_door_open",
   "wash_stage",
   "program",
+  "program_select",
+  "wash_zone",
+  "extra_option",
   "fault",
   "remaining_time",
   "temperature",
@@ -78,77 +78,70 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
       surfaces,
       controls,
       css`
-        :host {
-          display: block;
+        :host { display: block; min-width: 0; container: dishwasher / inline-size; }
+        .surface { overflow: hidden; }
+        .overview { display: flex; gap: 20px; align-items: center; padding: 26px 28px;
+          background: linear-gradient(110deg, color-mix(in srgb, var(--hb-accent) 7%, transparent),
+            transparent 58%); }
+        .hero { display: flex; gap: 22px; align-items: center; flex: 1 1 auto; min-width: 0; }
+        .machine { width: 82px; height: auto; flex: none; color: var(--hb-accent); }
+        .hero-main { min-width: 0; }
+        .identity, .subline, .badges, .actions, .status, .hero-reading, .model-line,
+        .section-title, .readout { display: flex; gap: 10px; align-items: center; }
+        .identity, .subline, .actions, .readout, .badges { flex-wrap: wrap; }
+        .identity { gap: 2px 14px; }
+        .device-name { margin: 0; font-size: 21px; font-weight: 600; line-height: 1.25;
+          letter-spacing: -.3px; overflow-wrap: anywhere; }
+        .model-line { color: var(--hb-muted); font: 12px ui-monospace, monospace; gap: 2px; }
+        .status { font-size: 16px; font-weight: 500; gap: 8px; }
+        .state-dot { width: 8px; height: 8px; flex: none; border-radius: 50%;
+          background: var(--hb-muted); }
+        .ok .state-dot, .bad .state-dot, .warn .state-dot { background: currentColor; }
+        .readout { gap: 10px 16px; margin-top: 10px; }
+        .badges { gap: 6px; }
+        .subline { font-size: 14px; margin-top: 6px; }
+        .hero-reading { gap: 2px; }
+        .hero-side { margin-left: auto; text-align: right; }
+        .stage { padding: 2px 28px 24px; }
+        .actions { flex-shrink: 0; margin-left: auto; }
+        .actions button { min-width: 108px; min-height: 44px; font-size: 14px; }
+        .actions button:disabled { background: transparent; border-color: var(--divider-color);
+          color: var(--primary-text-color); opacity: .48; }
+        .actions ha-icon, .section-title ha-icon { --mdc-icon-size: 19px; }
+        .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 425px), 1fr)); }
+        .sections > .section, .usage, details { border-top: 1px solid var(--divider-color, #ddd); }
+        .section { padding: 22px 28px; min-width: 0; }
+        .section-title { margin-bottom: 12px; font-size: 16px; color: var(--primary-text-color);
+          letter-spacing: -.1px; }
+        .section-title ha-icon { color: var(--hb-accent); }
+        .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .usage .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+        .usage .section-title { margin-bottom: 18px; }
+        .settings { --hb-select-width: 48%; }
+        @container dishwasher (min-width: 850px) {
+          .sections > .section + .section { border-left: 1px solid var(--divider-color, #ddd); }
         }
-        .hero {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 16px;
-          padding: 20px;
-          flex-wrap: wrap;
+        @container dishwasher (max-width: 849px) {
+          .overview { flex-wrap: wrap; gap: 16px; padding: 20px; }
+          .hero { flex-basis: 100%; gap: 15px; }
+          .machine { width: 64px; }
+          .device-name { font-size: 19px; }
+          .section { padding: 18px 20px; }
+          .actions { margin: 0; width: 100%; }
+          .actions button { flex: 1 1 96px; }
         }
-        .hero-main {
-          min-width: 0;
-        }
-        .device-name {
-          font-size: 16px;
-          font-weight: 600;
-          margin: 0 0 2px;
-          overflow-wrap: anywhere;
-        }
-        .status {
-          font-size: 30px;
-          font-weight: 500;
-          line-height: 1.15;
-          margin: 4px 0 6px;
-        }
-        .subline {
-          font-size: 13px;
-          color: var(--hb-muted);
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 12px;
-        }
-        .hero-reading { display: inline-flex; align-items: center; gap: 2px; }
-        .model-line { display: flex; align-items: center; gap: 4px; min-height: 28px;
-          color: var(--hb-muted); font-size: 12px; }
-        .status { display: flex; align-items: center; gap: 10px; }
-        .state-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor;
-          flex: 0 0 auto; }
-        .hero-side {
-          text-align: right;
-          margin-left: auto;
-        }
-        .badges {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          padding: 0 20px 16px;
-        }
-        .stage {
-          padding: 0 20px 20px;
-        }
-        .actions {
-          display: flex;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .metrics {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-          gap: 12px;
-        }
-        .link {
-          background: none;
-          border: none;
-          padding: 0;
-          min-height: 0;
-          color: var(--hb-accent);
-          font-size: 13px;
-          cursor: pointer;
+        @container dishwasher (max-width: 540px) {
+          .overview { padding: 16px; gap: 12px; }
+          .hero { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 12px; }
+          .hero-main { display: contents; }
+          .hero-side, .readout, .subline { grid-column: 1 / -1; margin: 0; text-align: left; }
+          .machine { width: 46px; }
+          .section { padding: 16px; }
+          .stage { padding: 0 16px 16px; }
+          .device-name { font-size: 17px; }
+          .readout { gap: 8px; }
+          .status { font-size: 15px; }
+          .usage .metrics { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px 8px; }
         }
         details { padding: 0; }
         details > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center;
@@ -160,18 +153,6 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
         .detail-body { padding: 0 20px 16px; }
         @keyframes hb-detail-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
         @media (prefers-reduced-motion: reduce) { .detail-body { animation: none !important; } }
-        @media (max-width: 768px) {
-          .hero {
-            padding: 16px;
-          }
-          .status {
-            font-size: 24px;
-          }
-          .hero-side {
-            text-align: left;
-            margin-left: 0;
-          }
-        }
       `,
       mobileBase,
     ];
@@ -228,14 +209,27 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
       : null;
     return html`
       <div class="hero">
+        <svg class="machine" aria-hidden="true" viewBox="0 0 84 94" fill="none"
+          stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="4" width="70" height="82" rx="6" fill="currentColor" fill-opacity=".08"/>
+          <path d="M7 22h70M14 86v4h8v-4m40 0v4h8v-4M16 13h8m34 0h9"/>
+          <path d="M32 13h1m6 0h1" stroke-width="3.5"/>
+          <rect x="15" y="30" width="54" height="48" rx="3" fill="var(--card-background-color,#fff)"/>
+          <path d="M21 57v12h42V57M21 62h42M29 63v6m9-6v6m9-6v6m9-6v6"/>
+          <path d="M27 62a12 12 0 1 1 18 0m-13-3a7 7 0 1 1 9-1m11 4 2-17h8l-1 17M23 35l-1 4m30-4-1 4m-13-4-1 4"/>
+        </svg>
         <div class="hero-main">
-          <h2 class="device-name">${device.name}</h2>
-          ${device.model ? html`<div class="model-line"><span>${device.model}</span>
-            <holabrain-copy-button .value=${device.model} .hass=${this.hass}></holabrain-copy-button>
-          </div>` : nothing}
-          <div class="status ${STATUS_TONE[status] || ""}">
-            <span class="state-dot" aria-hidden="true"></span>
-            ${t(`state_${status}`)}
+          <div class="identity">
+            <h2 class="device-name">${device.name}</h2>
+            ${device.model ? html`<div class="model-line"><span>${device.model}</span>
+              <holabrain-copy-button .value=${device.model} .hass=${this.hass}></holabrain-copy-button>
+            </div>` : nothing}
+          </div>
+          <div class="readout">
+            <div class="status ${STATUS_TONE[status] || ""}">
+              <span class="state-dot" aria-hidden="true"></span>${t(`state_${status}`)}
+            </div>
+            ${this._renderBadges(t)}
           </div>
           ${program || (running && temperature) ? html`<div class="subline">
             ${program ? html`<span class="hero-reading">${program}
@@ -264,7 +258,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
 
   _renderBadges(t) {
     const badges = [];
-    if (this.hasRole("door")) {
+    if (this.stateOf("door") !== null) {
       const open = this.isOn("door");
       badges.push({
         label: open ? t("door_open") : t("door_closed"),
@@ -341,8 +335,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
       ? status === "standby" && cycle?.state !== "unavailable"
       : this.stateOf("running") !== null;
     return html`
-      <div class="section">
-        <div class="actions">
+      <div class="actions">
           ${this.hasRole("power")
             ? html`<button
                 class=${powered ? "" : "primary"}
@@ -368,7 +361,6 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                   : running ? t("pause") : paused ? t("resume") : t("start")}</span>
               </button>`
             : nothing}
-        </div>
       </div>
     `;
   }
@@ -387,35 +379,35 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     }
   }
 
-  _renderOptions(device, t) {
-    const rows = ["auto_door_open"]
-      .map((role) => this.entityIdFor(role))
-      .filter(Boolean);
+  _renderSettings(device, t, extra) {
+    const rows = ["program_select", "wash_zone", "extra_option", "auto_door_open"]
+      .map(role => this.entityIdFor(role))
+      .filter(id => id && device.visibleEntityIds.includes(id));
+    rows.push(...extra);
     if (!rows.length) return nothing;
-    return html`
-      <div class="section">
-        <h3 class="section-title">${t("options")}</h3>
-        ${rows.map((entityId) =>
-          renderEntityRow(this.hass, entityId, device.name)
-        )}
-      </div>
-    `;
+    return html`<section class="section settings">
+      <h3 class="section-title"><ha-icon icon="mdi:tune-variant"></ha-icon>${t("cycle_settings")}</h3>
+      ${rows.map(id => renderEntityRow(this.hass, id, device.name))}
+    </section>`;
   }
 
   _renderConsumables(device, t) {
     const rows = ["rinse_aid_level", "water_softener", "salt_low", "rinse_aid_low"]
-      .map((role) => this.entityIdFor(role))
-      .filter(Boolean);
-    const metrics = ["rinse_aid_refills", "salt_refills"].filter((role) =>
-      this.hasRole(role)
-    );
+      .filter(role => this.hasRole(role));
+    const metrics = ["rinse_aid_refills", "salt_refills"].filter(role => this.stateOf(role) !== null);
     if (!rows.length && !metrics.length) return nothing;
     return html`
       <div class="section">
-        <h3 class="section-title">${t("consumables")}</h3>
-        ${rows.map((entityId) =>
-          renderEntityRow(this.hass, entityId, device.name)
-        )}
+        <h3 class="section-title"><ha-icon icon="mdi:water-outline"></ha-icon>${t("consumables")}</h3>
+        ${rows.map(role => {
+          const id = this.entityIdFor(role);
+          if (!role.endsWith("_low")) return renderEntityRow(this.hass, id, device.name);
+          const state = this.stateOf(role);
+          const text = state === "on" ? t("supply_low") : state === "off" ? t("supply_ready") : "";
+          return html`<holabrain-state-row .hass=${this.hass} .entityId=${id}
+            .label=${t(role === "salt_low" ? "supply_salt" : "supply_rinse")}
+            .stateLabel=${text}></holabrain-state-row>`;
+        })}
         ${metrics.length
           ? html`<div class="metrics" style="margin-top:12px">
               ${metrics.map(
@@ -441,8 +433,8 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                 ].filter((role) => this.hasRole(role));
     if (!roles.length) return nothing;
     return html`
-      <div class="section">
-        <h3 class="section-title">${t("statistics")}</h3>
+      <div class="section usage">
+        <h3 class="section-title"><ha-icon icon="mdi:chart-bar"></ha-icon>${t("statistics")}</h3>
         <div class="metrics">
           ${roles.map(
             (role) => html`<holabrain-metric
@@ -456,32 +448,26 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     `;
   }
 
-  _renderOther(device, t) {
-    const others = remainingEntities(device, HANDLED_ROLES);
-    if (!others.length) return nothing;
-    const actionable = others.filter(id => ["select", "number", "button", "switch"].includes(id.split(".")[0]));
-    const readings = others.filter(id => !actionable.includes(id));
-    return html`
-      ${actionable.length ? html`<div class="section"><h3 class="section-title">${t("controls")}</h3>
-        ${actionable.map(entityId => renderEntityRow(this.hass, entityId, device.name))}
-      </div>` : nothing}
-      ${readings.length ? html`<details class="section"><summary>${t("more_details")} (${readings.length})</summary>
-        <div class="detail-body">${readings.map(entityId => renderEntityRow(this.hass, entityId, device.name))}</div>
-      </details>` : nothing}
-    `;
-  }
-
   render() {
     const device = this.device;
     if (!this.hass || !device) return nothing;
     const t = this.t;
+    const others = remainingEntities(device, HANDLED_ROLES);
+    const actionable = others.filter(id => ["select", "number", "button", "switch"].includes(id.split(".")[0]));
+    const readings = others.filter(id => !actionable.includes(id));
     return html`
       <div class="surface" @holabrain-toast=${this._onToast}>
-        ${this._renderFault(t)} ${this._renderHero(device, t)}
-        ${this._renderBadges(t)} ${this._renderStage()}
-        ${this._renderActions(t)} ${this._renderOptions(device, t)}
-        ${this._renderConsumables(device, t)} ${this._renderStatistics(t)}
-        ${this._renderOther(device, t)}
+        ${this._renderFault(t)}
+        <div class="overview">${this._renderHero(device, t)}${this._renderActions(t)}</div>
+        ${this._renderStage()}
+        <div class="sections">
+          ${this._renderSettings(device, t, actionable)}
+          ${this._renderConsumables(device, t)}
+        </div>
+        ${this._renderStatistics(t)}
+        ${readings.length ? html`<details class="section"><summary>${t("more_details")} (${readings.length})</summary>
+        <div class="detail-body">${readings.map(entityId => renderEntityRow(this.hass, entityId, device.name))}</div>
+      </details>` : nothing}
       </div>
     `;
   }

@@ -39,6 +39,7 @@ export const KNOWN_ROLES = [
   // account-level: these belong to the cloud connection, not to an appliance
   "exclusive_mode",
   "refresh_now",
+  "refresh_token",
   // consumption, aggregated by the cloud rather than read off the appliance
   "energy_month",
   "energy_year",
@@ -48,6 +49,8 @@ export const KNOWN_ROLES = [
   "wash_stage",
   "start_cycle",
   "program_select",
+  "wash_zone",
+  "extra_option",
   "program",
   "fault",
   "remaining_time",
@@ -175,6 +178,10 @@ export function buildDevices(hass, registry) {
       category: categoryFor(roles),
       roles,
       entityIds,
+      // The service device is an account even if an optional token button is enabled.
+      accountOnly: device.entry_type === "service" || items.every(({ entityId, entry }) =>
+        ["exclusive_mode", "refresh_now", "refresh_token"].includes(roleFor(entityId, entry))),
+      configEntries: [...new Set(items.map(item => item.entry.config_entry_id).filter(Boolean))],
       visibleEntityIds: items
         .filter((item) => !item.entry?.hidden && !item.entry?.hidden_by)
         .map((item) => item.entityId),

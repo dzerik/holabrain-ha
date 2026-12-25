@@ -10,7 +10,17 @@
  */
 
 const EN = {
-  panel_subtitle: "Your appliances, controls and status",
+  refresh_label: "Refresh now",
+  exclusive_label: "Exclusive mode",
+  mode_hint: "Home Assistant owns the session in exclusive mode. The app may be signed out.",
+  cycle_settings: "Wash settings",
+  supply_salt: "Salt",
+  supply_rinse: "Rinse aid",
+  supply_ready: "OK",
+  supply_low: "Refill",
+  diagnostics_entities: "Entities",
+  diagnostics_profile: "Model profile",
+  diagnostics_tools: "Diagnostic tools",
   loading_devices: "Loading devices…",
   registry_load_failed: "Could not load devices. Try again.",
   retry: "Try again",
@@ -183,7 +193,17 @@ const EN = {
 };
 
 const RU = {
-  panel_subtitle: "Приборы, управление и состояние",
+  refresh_label: "Обновить",
+  exclusive_label: "Монопольный режим",
+  mode_hint: "В монопольном режиме HA занимает сессию. Приложение может выйти из аккаунта.",
+  cycle_settings: "Настройки мойки",
+  supply_salt: "Соль",
+  supply_rinse: "Ополаскиватель",
+  supply_ready: "В норме",
+  supply_low: "Пополнить",
+  diagnostics_entities: "Сущности",
+  diagnostics_profile: "Профиль модели",
+  diagnostics_tools: "Инструменты диагностики",
   loading_devices: "Загрузка приборов…",
   registry_load_failed: "Не удалось загрузить приборы. Повторите попытку.",
   retry: "Повторить",

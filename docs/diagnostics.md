@@ -171,23 +171,23 @@ Check these fields before sharing:
 
 ### Monitor the account event stream
 
-In exclusive mode, open **Debug** and check **SSE**. Connected means the server
+In exclusive mode, open **Diagnostics** and expand **SSE**. Connected means the server
 acknowledged the stream. The counters distinguish received business messages from
-applied appliance updates. Start capture and select **SSE** as the transport to inspect
+applied appliance updates. Open the journal, start capture and select **SSE** to inspect
 decoded status and availability. The journal excludes the access URL, account headers
 and event envelope. The heartbeat clock tracks the stream independently of appliances.
 A missing stream leaves the HTTP and MQTT clients running.
 
 ### Capture transport events through actions
 
-The administrator **Debug** tab in the HolaBrain panel provides these actions as forms.
+Administrators can open the event journal under **Diagnostics** in the HolaBrain panel.
 Select the account, optionally filter an appliance, then start capture. Search and
 transport/direction/level filters affect the view; pausing scrolling keeps recording.
 Expand an HTTP exchange to see its paired request and response, including explicit
 labels for excluded or size-limited bodies. Copy controls provide the displayed
 sanitized JSON or individual values; they also work when HA is opened over LAN HTTP.
 The same tab offers snapshots A/B, a model inspector, known/custom MQTT topics and
-JSON download. Ordinary users retain the Devices and Diagnostics tabs.
+JSON download. All users can search the entity list under **Diagnostics**.
 
 Administrators can use **Developer tools → Actions** without changing Python log levels:
 

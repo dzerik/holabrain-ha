@@ -115,12 +115,13 @@ window.runDebugChecks = async () => {
   panel.hass = hass;
   document.querySelector("#mount").append(panel);
   await panel.updateComplete;
-  const tab = panel.shadowRoot.querySelector("[data-debug-tab]");
-  assert(tab, "Administrator has a debug tab");
+  const tab = panel.shadowRoot.querySelector('[data-tab-index="1"]');
+  assert(tab && panel.shadowRoot.querySelectorAll('[role="tab"]').length === 2,
+    "One diagnostics tab includes administrator tools");
   tab.click();
   await panel.updateComplete;
   const child = panel.shadowRoot.querySelector("holabrain-debug-panel");
-  assert(child, "Debug tab renders the real component");
+  assert(child, "Diagnostics renders tools for an administrator");
   const root = child.shadowRoot;
   const element = id => root.querySelector(`#${id}`);
   const edit = async (id, value, event = "input") => {
@@ -138,6 +139,10 @@ window.runDebugChecks = async () => {
   assert(element("mqtt-messages").textContent.includes(": 0"), "Connected without incoming messages is explicit");
   assert(element("sse-status")?.textContent.includes("Connected"), "SSE readiness is separate");
   assert(element("sse-messages")?.textContent.includes("1/2"), "SSE applied and received counts");
+  assert(element("view-entities").getAttribute("aria-pressed") === "true", "Entities first");
+  await click("view-journal");
+  assert(element("start-capture").getClientRects().length && !element("send").getClientRects().length,
+    "Journal separates recording from publishing");
   await edit("transport-filter", "sse", "change");
   const sse = root.querySelector(".event");
   assert(sse?.textContent.includes("SSE") && !root.querySelector(".exchange"), "Filter SSE alone");
@@ -148,10 +153,12 @@ window.runDebugChecks = async () => {
   const copied = [];
   Object.defineProperty(navigator, "clipboard", {configurable: true,
     value: {writeText: async value => copied.push(value)}});
+  await click("view-mqtt");
   root.querySelector(".stack holabrain-copy-button").shadowRoot.querySelector("button").click();
   await until(() => copied[0] === "demo/a/dev", "Known cloud topic copies exactly");
   checks.push("admin tab, cached bootstrap, no automatic model requests, QoS/retain defaults");
 
+  await click("view-journal");
   await edit("capture-duration", "1.5");
   assert(element("start-capture").disabled, "Fractional capture duration is invalid");
   await edit("capture-duration", "15");
@@ -195,6 +202,7 @@ window.runDebugChecks = async () => {
     "Late inactive poll cannot undo start");
   checks.push("capture buttons, duplicate start prevention and stale poll isolation");
 
+  await click("view-mqtt");
   await edit("payload", '{"power":0}');
   await edit("qos", "1", "change");
   await click("send");
@@ -224,6 +232,7 @@ window.runDebugChecks = async () => {
   state.failPublish = false;
   checks.push("known/custom topics, exact UTF-8 text, validation, delivery error");
 
+  await click("view-profile");
   await edit("model", "MODEL002");
   await edit("model-type", "0xE1");
   await click("inspect");
@@ -238,6 +247,7 @@ window.runDebugChecks = async () => {
   scalar.shadowRoot.querySelector("button").click();
   await until(() => copied.at(-1) === "4", "Individual cloud value copies exactly");
   await click("open-model-exchange");
+  assert(element("view-journal").getAttribute("aria-pressed") === "true", "Model opens journal");
   await until(() => root.querySelector(".exchange")?.textContent.includes("MODEL002"), "Requested model exchange is located");
   const modelExchange = root.querySelector(".exchange");
   await until(() => modelExchange.open, "Requested exchange opens");
@@ -318,9 +328,11 @@ window.prepareDebugPreview = async (language = "en") => {
   panel.hass = hass;
   document.querySelector("#mount").append(panel);
   await panel.updateComplete;
-  panel.shadowRoot.querySelector("[data-debug-tab]").click();
+  panel.shadowRoot.querySelector('[data-tab-index="1"]').click();
   await panel.updateComplete;
   const child = panel.shadowRoot.querySelector("holabrain-debug-panel");
+  await child.updateComplete;
+  child.shadowRoot.querySelector("#view-journal").click();
   await until(() => child.shadowRoot.querySelector(".exchange"), "Preview data loaded");
   child.shadowRoot.querySelector(".exchange").open = true;
   await child.updateComplete;

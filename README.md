@@ -409,14 +409,15 @@ states and call services, never the cloud API. Enabling them adds no cloud traff
 
 **Sidebar panel.** Configure → **Panel** → *Show the panel in the sidebar*. One category-aware
 card per appliance, a *Scan* button behind a confirmation, and searchable diagnostics with
-copy controls for entity IDs and cloud values. Tabs and controls support the keyboard;
+copy controls for entity IDs and cloud values. Refresh and exclusive mode are in the
+header and the appliance count excludes the cloud connection. Tabs support the keyboard and
 loading, errors and pending commands are shown explicitly. Small transitions respect
 the system's reduced-motion preference.
 
-The **Debug** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
+The **Diagnostics** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
 journal, paired request/response bodies, model inspection, snapshots A/B and a manual
 MQTT console with known or custom topics. Copy a whole sanitized response or individual
-values. Capture is off until explicitly started; inspecting a model or sending a message
+values. Capture is off until explicitly started. Inspecting a model or sending a message
 requires a button press. See [Collecting diagnostics](docs/diagnostics.md#capture-transport-events-through-actions)
 for limits, body redaction and delivery semantics.
 
