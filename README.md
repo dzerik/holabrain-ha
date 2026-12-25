@@ -414,6 +414,19 @@ header and the appliance count excludes the cloud connection. Tabs support the k
 loading, errors and pending commands are shown explicitly. Small transitions respect
 the system's reduced-motion preference.
 
+**Dishwasher.** Programme tiles show the base duration and temperature when
+the appliance supplies them. Choose an extra to see the estimated duration,
+temperature, stages and finish time for that combination. The programme, extra
+and wash zone are staged until you press **Start**. Automatic door opening
+is a separate appliance setting. During a wash the card uses the reported
+countdown. A paused cycle has no projected finish time.
+
+In exclusive mode the integration requests cycle settings once per dishwasher
+after a successful status refresh. In cooperative mode an administrator can
+load them from **Diagnostics → Model profile → Read cycle settings**.
+Estimates are kept in memory until the integration reloads. If the matching
+table is missing, the controls still work without estimates.
+
 The **Diagnostics** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
 journal, paired request/response bodies, model inspection, snapshots A/B and a manual
 MQTT console with known or custom topics. Copy a whole sanitized response or individual

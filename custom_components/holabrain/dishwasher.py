@@ -18,7 +18,7 @@ from homeassistant.const import Platform
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 
-from .aiodollin.dishwasher import compatible_extra, programmes
+from .aiodollin.dishwasher import compatible_extra, cycle_previews, programmes
 from .const import DOMAIN
 from .coordinator import HolabrainCoordinator
 from .entity import HolabrainEntity
@@ -137,9 +137,38 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
     """The wash programme to run."""
 
     _attr_translation_key = "program_select"
+    _unrecorded_attributes = frozenset({"cycle_previews", "reported_cycle_stages"})
 
     def __init__(self, coordinator, thing_code: str, cfg: DishwasherConfig) -> None:
         super().__init__(coordinator, thing_code, cfg, cfg.mode_key, "program_select")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        """Only publish estimates for choices the appliance already advertises."""
+        config = self.coordinator.wash_configs.get(self._thing_code)
+        if not config:
+            return {}
+        door = self._value("autoDoorOpen")
+        table = cycle_previews(config, str(door) if door is not None else None)
+        previews = {}
+        attributes: dict[str, object] = {}
+        live = self.coordinator.machine_state(self._thing_code) in ("running", "pause")
+        mode = str(self._value(self._cfg.mode_key))
+        extra = str(self._value(self._cfg.extra_key))
+        for name, code in self._programs().items():
+            if name in table:
+                choices = self._extras(code)
+                rows = {k: v for k, v in table[name].items() if k in choices}
+                if rows:
+                    previews[name] = rows
+                # Staging a different next wash must not change the live progress bar.
+                if live and mode == code:
+                    for label, row in rows.items():
+                        if choices[label] == extra and "stages" in row:
+                            attributes["reported_cycle_stages"] = row["stages"]
+        if previews:
+            attributes["cycle_previews"] = previews
+        return attributes
 
     @property
     def options(self) -> list[str]:

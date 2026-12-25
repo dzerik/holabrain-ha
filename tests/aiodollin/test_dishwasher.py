@@ -23,3 +23,54 @@ def test_programme_subset_and_model_specific_codes_win():
     assert programmes(profile, {"auto": "1", "delicate": "5", "universal": "3"}) == {
         "delicate": "17"
     }
+
+
+def test_cycle_previews_match_door_and_extra_without_inventing_values():
+    from custom_components.holabrain.aiodollin.dishwasher import cycle_previews
+
+    config = {
+        "openType": 1,
+        "autoOpenDoor": {
+            "90mins": {"default": {"time": "90", "temp": "60"}, "power_wash": {"time": 105}},
+            "normal": {"default": {"time": 175, "temp": 55}},
+            "soak": {"default": {"time": 15, "temp": 0}},
+            "rapid": {"default": {"time": 30, "temp": 45}},
+        },
+        "autoOpenDoorStage": {
+            "90mins": ["main_wash", "run_drying"],
+            "90mins-power_wash": ["pre_wash", "main_wash", "run_drying"],
+        },
+        "openNotSupportAddFunc": {"rapid": ["auto_open"]},
+        "autoOpenDoorClose": {"normal": {"default": {"time": 190, "temp": 50}}},
+    }
+    preview = cycle_previews(config, "1")
+    assert preview["90mins"]["none"] == {
+        "minutes": 90, "temperature": 60, "stages": ["main_wash", "drying"]
+    }
+    assert preview["90mins"]["power_wash"] == {
+        "minutes": 105, "stages": ["pre_wash", "main_wash", "drying"]
+    }
+    assert preview["rapid"]["none"]["auto_open"] is False
+    assert preview["soak"]["none"] == {"minutes": 15}
+    assert preview["universal"]["none"]["minutes"] == 175
+    assert cycle_previews(config, "2")["universal"]["none"]["minutes"] == 190
+    assert cycle_previews(config, None) == preview
+    del config["autoOpenDoorClose"]
+    assert cycle_previews(config, "2") == {}
+
+
+def test_malformed_preview_rows_and_unrelated_cloud_fields_do_not_reach_ha():
+    from custom_components.holabrain.aiodollin.dishwasher import cycle_previews
+
+    table = {
+        "eco": {
+            "default": {"time": 208, "temp": True, "serial": "private"},
+            "turbo_speed": {"time": -5},
+            "other": {"time": 90},
+        },
+        "rapid": None, "auto": {"default": {"time": [2]}},
+    }
+    assert cycle_previews({"autoOpenDoor": table, "autoOpenDoorStage": []}, "1") == {
+        "eco": {"none": {"minutes": 208}}
+    }
+    assert cycle_previews({"autoOpenDoor": ["bad"]}, "1") == {}

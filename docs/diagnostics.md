@@ -194,7 +194,10 @@ Opening the panel does not trigger either cloud request.
   Expand the automatic door opening variants to compare expected time,
   temperature, stages and excluded extras. The most recent reported temperature
   comes from the HA snapshot and can refer to an earlier cycle. The table
-  does not add controls or change the capability cache.
+  does not add controls or change the capability cache. A successful read
+  refreshes the estimates shown on the programme tiles for this appliance.
+  Exclusive mode also requests this table once after connecting. In cooperative
+  mode use this button to populate the card after each reload.
 - **Check firmware** requests OTA status and, when model and version are
   known, release information. Unknown availability means the cloud did not
   supply a definite answer. HA never downloads an update or starts installation.

@@ -251,6 +251,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
+        self.wash_configs: dict[str, dict[str, Any]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
         self._published: dict[str, _OrderedState] = {}
@@ -501,6 +502,26 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     def consumption(self, thing_code: str, period: str) -> ConsumptionReport | None:
         """The last consumption report fetched for a device, if any."""
         return self._consumption.get((thing_code, period))
+
+    async def async_read_wash_config(self, device: Device) -> dict[str, Any]:
+        """Share a successful diagnostic read with the programme selector for this device."""
+        config = await self._client.devices.async_get_wash_config(device)
+        if not self._closed and self.devices.get(device.thing_code) == device:
+            self.wash_configs[device.thing_code] = config
+            self.async_update_listeners()
+        return config
+
+    async def _async_load_wash_config(self, device: Device) -> None:
+        """One best-effort attempt per binding. Diagnostics can explicitly retry."""
+        try:
+            await self.async_read_wash_config(device)
+        except asyncio.CancelledError:
+            if not self.wash_configs.get(device.thing_code):
+                self.wash_configs.pop(device.thing_code, None)
+            raise
+        except Exception as err:
+            # The background task must never interfere with status, controls or setup.
+            _LOGGER.debug("Dishwasher cycle estimates unavailable: %s", type(err).__name__)
 
     def _start_exclusive_task[T](self, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
         """Keep automatic account work cancellable, including retries inside the client."""
@@ -757,6 +778,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         else:
             self._failed_polls = 0
             self._async_fetch_consumption_once(setup=setup)
+            if self.mode == MODE_EXCLUSIVE and not self._closed:
+                for code, device in self.devices.items():
+                    if device.device_type == "0xE1" and code not in self.wash_configs:
+                        self.wash_configs[code] = {}
+                        self._start_exclusive_task(self._async_load_wash_config(device))
         for code, result in polled.items():
             self._published[code] = result
             result.record_sources(self.freshness)
@@ -896,6 +922,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         registry = dr.async_get(self.hass)
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
+            self.wash_configs.pop(thing_code, None)
             self.freshness.forget(thing_code)
             self._published.pop(thing_code, None)
             self._connection_receipts.pop(thing_code, None)

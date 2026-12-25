@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Choose a dishwasher programme by duration and temperature in the panel
+  and Lovelace card. Preview the selected extra, cycle stages and estimated
+  finish before starting. During a wash the card uses the actual countdown.
 - Read dishwasher cycle tables, stages and option restrictions for a bound
   appliance in Diagnostics → Model profile. Check OTA availability and release
   notes on demand without downloading or installing firmware.

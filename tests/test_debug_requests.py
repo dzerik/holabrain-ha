@@ -247,6 +247,10 @@ async def test_cycle_extras_follow_the_programme(hass, setup_integration, config
 async def test_appliance_programme_table_is_an_explicit_read(
     hass, setup_integration, config_entry, cloud
 ):
+    from custom_components.holabrain.const import CONF_MODE, MODE_COOPERATIVE
+
+    hass.config_entries.async_update_entry(config_entry, options={CONF_MODE: MODE_COOPERATIVE})
+    cloud.states[DISHWASHER_CODE].update(autoDoorOpen="1")
     cloud.states[DISHWASHER_CODE].update(diyWash="0", washTemp="0", rinseTemp="0", strength="0")
     assert await setup_integration()
     assert not cloud.calls("wash_config")
@@ -254,6 +258,8 @@ async def test_appliance_programme_table_is_an_explicit_read(
     cloud.fail_next("wash_config", {"code": 0, "data": {"sn8Config": data}})
     result = await request(hass, config_entry, "wash_config")
     assert result["response"]["sn8Config"] == data
+    attrs = hass.states.get("select.dishwasher_programme").attributes
+    assert attrs["cycle_previews"]["eco"]["none"] == {"minutes": 208, "temperature": 50}
     assert result["response"]["observed"]["realTemp"] == "58"
     assert result["response"]["observed"]["modeEU"] == "4"
     assert result["response"]["observed"]["diyWash"] == "0"

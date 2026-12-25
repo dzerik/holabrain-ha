@@ -173,6 +173,7 @@ export function buildDevices(hass, registry) {
       id: deviceId,
       name: displayName(device, entityIds, hass),
       model: device.model || "",
+      firmware: device.sw_version || "",
       manufacturer: device.manufacturer || "",
       areaId: device.area_id || null,
       category: categoryFor(roles),

@@ -201,7 +201,7 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
                 appliance = coordinator.devices[code]
                 if appliance.device_type != "0xE1":
                     invalid_request()
-                config = await coordinator.client.devices.async_get_wash_config(appliance)
+                config = await coordinator.async_read_wash_config(appliance)
                 cached = (coordinator.data or {}).get(code)
                 profile = coordinator.capability_for(code)
                 keys = (

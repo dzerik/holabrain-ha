@@ -18,6 +18,7 @@ import { HolabrainDeviceBase } from "./holabrain-device-base.js";
 import { renderEntityRow } from "./holabrain-controls.js";
 import { formatMinutes } from "../i18n.js";
 import { remainingEntities } from "../ha-registry.js";
+import { choices, extraPicker, finishTime, plannerStyles, programmePicker } from "./dishwasher-planner.js";
 import "./holabrain-controls.js";
 import "./holabrain-metric.js";
 import "./holabrain-stage-bar.js";
@@ -73,13 +74,25 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     this._pendingAction = "";
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    // The projected end advances with the clock even if HA has no new states.
+    this._minuteTimer = setInterval(() => this.requestUpdate(), 60000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._minuteTimer);
+    super.disconnectedCallback();
+  }
+
   static get styles() {
     return [
       surfaces,
       controls,
+      plannerStyles,
       css`
         :host { display: block; min-width: 0; container: dishwasher / inline-size; }
-        .surface { overflow: hidden; }
+        .surface { overflow: hidden; color: var(--primary-text-color); }
         .overview { display: flex; gap: 20px; align-items: center; padding: 26px 28px;
           background: linear-gradient(110deg, color-mix(in srgb, var(--hb-accent) 7%, transparent),
             transparent 58%); }
@@ -179,7 +192,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
 
   get _stages() {
     const options = this.attrOf("wash_stage", "options");
-    const ids = (
+    let ids = (
       Array.isArray(options)
         ? options.filter((id) => id !== "idle")
         : STAGE_ORDER
@@ -189,6 +202,11 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
       const bi = STAGE_ORDER.indexOf(b);
       return (ai < 0 ? STAGE_ORDER.length : ai) - (bi < 0 ? STAGE_ORDER.length : bi);
     });
+    const plan = this.attrOf("program_select", "reported_cycle_stages");
+    if (Array.isArray(plan) && plan.includes(this.stateOf("wash_stage")) &&
+        plan.every(id => ids.includes(id)) && new Set(plan).size === plan.length) {
+      ids = ids.includes("finished") ? [...plan, "finished"] : plan;
+    }
     return ids.map((id) => ({
       id,
       // Home Assistant translates the enum options for us.
@@ -250,6 +268,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
                 .value=${formatMinutes(minutes, t)}
                 .copyValue=${this.stateOf("remaining_time") ?? undefined} .hass=${this.hass}
               ></holabrain-metric>
+              ${status === "running" ? finishTime(this, minutes, true) : nothing}
             </div>`
           : nothing}
       </div>
@@ -379,15 +398,22 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     }
   }
 
-  _renderSettings(device, t, extra) {
+  _renderSettings(device, t, extra, planning) {
+    const extras = planning ? choices(this, "extra_option") : [];
+    const mode = this.stateOf("program_select");
+    const base = this.attrOf("program_select", "cycle_previews")?.[mode]?.none;
     const rows = ["program_select", "wash_zone", "extra_option", "auto_door_open"]
+      .filter(role => !(planning && role === "program_select") && !(extras.length && role === "extra_option"))
       .map(role => this.entityIdFor(role))
       .filter(id => id && device.visibleEntityIds.includes(id));
     rows.push(...extra);
-    if (!rows.length) return nothing;
+    if (!rows.length && !extras.length) return nothing;
     return html`<section class="section settings">
       <h3 class="section-title"><ha-icon icon="mdi:tune-variant"></ha-icon>${t("cycle_settings")}</h3>
+      ${extras.length ? extraPicker(this, extras) : nothing}
       ${rows.map(id => renderEntityRow(this.hass, id, device.name))}
+      ${planning && base?.auto_open === false && this.isOn("auto_door_open")
+        ? html`<p class="door-exclusion">${t("cycle_no_door")}</p>` : nothing}
     </section>`;
   }
 
@@ -455,18 +481,27 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const others = remainingEntities(device, HANDLED_ROLES);
     const actionable = others.filter(id => ["select", "number", "button", "switch"].includes(id.split(".")[0]));
     const readings = others.filter(id => !actionable.includes(id));
+    const modes = ["off", "standby", "finished"].includes(this._status)
+      ? choices(this, "program_select") : [];
     return html`
       <div class="surface" @holabrain-toast=${this._onToast}>
         ${this._renderFault(t)}
         <div class="overview">${this._renderHero(device, t)}${this._renderActions(t)}</div>
         ${this._renderStage()}
+        ${modes.length ? programmePicker(this, modes) : nothing}
         <div class="sections">
-          ${this._renderSettings(device, t, actionable)}
+          ${this._renderSettings(device, t, actionable, modes.length > 0)}
           ${this._renderConsumables(device, t)}
         </div>
         ${this._renderStatistics(t)}
-        ${readings.length ? html`<details class="section"><summary>${t("more_details")} (${readings.length})</summary>
-        <div class="detail-body">${readings.map(entityId => renderEntityRow(this.hass, entityId, device.name))}</div>
+        ${readings.length || device.firmware ? html`<details class="section"><summary>${t("more_details")}</summary>
+        <div class="detail-body">
+          ${device.firmware ? html`<div class="firmware">${t("cycle_firmware")}
+            <code>${device.firmware}</code>
+            <holabrain-copy-button .value=${device.firmware} .hass=${this.hass}></holabrain-copy-button>
+          </div>` : nothing}
+          ${readings.map(entityId => renderEntityRow(this.hass, entityId, device.name))}
+        </div>
       </details>` : nothing}
       </div>
     `;
