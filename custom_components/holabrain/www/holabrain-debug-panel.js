@@ -406,6 +406,9 @@ class HolabrainDebugPanel extends LitElement {
         <div class="meta"><span>${t("debug_sse_last")}: ${this._date(sse.last_event)}</span>
           <span>Heartbeat: ${this._date(sse.last_heartbeat)}</span>
           <span>${t("debug_sse_confirm")}: ${sse.confirmations}</span>
+          <span>${t("debug_sse_duplicate")}: ${sse.duplicates ?? 0}</span>
+          <span>${t("debug_sse_stale")}: ${sse.stale ?? 0}</span>
+          <span>${t("debug_sse_reordered")}: ${sse.accepted_below_cursor ?? 0}</span>
           <span>${t("debug_rejected")}: ${sse.rejected}</span>
         </div></details>` : nothing}
       ${status ? html`<details>

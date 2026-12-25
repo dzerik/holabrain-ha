@@ -140,6 +140,8 @@ class SseChannel:
         self._cursor = 0
         self._confirmed = 0
         self._uid = ""
+        self._seen: dict[tuple[int, int, bytes], None] = {}
+        self._latest: dict[tuple[str, bool], int] = {}
         self._state = "off"
         self._stats = dict.fromkeys(
             (
@@ -148,6 +150,8 @@ class SseChannel:
                 "received",
                 "accepted",
                 "duplicates",
+                "stale",
+                "accepted_below_cursor",
                 "rejected",
                 "ignored",
                 "confirmations",
@@ -249,6 +253,8 @@ class SseChannel:
                         if self._uid != session.uid:
                             self._uid = session.uid
                             self._cursor = self._confirmed = 0
+                            self._seen.clear()
+                            self._latest.clear()
                         if session != await self._auth.async_saved_session():
                             continue
                         self._state = "connecting"
@@ -388,13 +394,32 @@ class SseChannel:
             raise ValueError
         if _checksum(data) != event.get("sign"):
             raise ValueError
-        if mid <= self._cursor:
+
+        # The app advances a high-water mark for PUT *after* dispatch. IDs from
+        # different publishers need not be consecutive or arrive in ascending order.
+        stamp = event.get("timestamp")
+        if type(stamp) is not int or stamp <= 0:
+            stamp = 0
+        key = (mid, stamp, hashlib.sha256(data.encode()).digest())
+        if key in self._seen:
             self._stats["duplicates"] += 1
             return
         update = decode_update(data, self._http.region)
+        # Compare server times only within this appliance and kind of observation.
+        stream = (update.thing_code, bool(update.fields))
+        if stamp and stamp < self._latest.get(stream, 0):
+            self._stats["stale"] += 1
+            return
         if not receive(update):
             self._stats["ignored"] += 1
             return
-        self._cursor = mid
+        self._seen[key] = None
+        if len(self._seen) > 256:
+            del self._seen[next(iter(self._seen))]
+        if stamp:
+            self._latest[stream] = stamp
+        if mid <= self._cursor:
+            self._stats["accepted_below_cursor"] += 1
+        self._cursor = max(mid, self._cursor)
         self._stats["accepted"] += 1
         self._last_event = datetime.now(UTC).isoformat()

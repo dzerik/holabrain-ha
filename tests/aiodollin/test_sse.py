@@ -283,3 +283,53 @@ async def test_account_rejection_does_not_login_or_reuse_a_rejected_token(monkey
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_cursor_is_not_a_sequence_number_for_device_state(monkeypatch):
+    """A later change may have a lower ID. Confirm the maximum, deliver each new frame."""
+    from custom_components.holabrain.aiodollin.transport import sse
+
+    monkeypatch.setattr(sse, "_CONFIRM_SECONDS", 0.02)
+    change = {
+        "event_type": 2,
+        "id": 7,
+        "timestamp": 102,
+        "sign": "81da",
+        "data": '{"messageType":"status","thingCode":"314","data":{"change":{"realTemp":"26"}}}',
+    }
+    feed = Feed(
+        ACK,
+        {**STATUS, "timestamp": 100},
+        change,
+        change,
+        {**STATUS, "id": 6, "timestamp": 101},
+        {**STATUS, "id": 7, "timestamp": 103},
+    )
+    accepted, confirmed = [], []
+
+    def serve(request):
+        if request.method == "GET":
+            return stream(feed)
+        confirmed.append(request.url.params["offset"])
+        return httpx.Response(200, json={"code": 0})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(area)) as http:
+        client = DollinClient.create(http, InMemoryTokenStore(SESSION))
+        task = asyncio.create_task(
+            client.sse.async_run(
+                lambda event: accepted.append(event.fields["realTemp"]) is None,
+                transport=httpx.MockTransport(serve),
+            )
+        )
+        try:
+            async with asyncio.timeout(1):
+                while not confirmed:
+                    await asyncio.sleep(0.005)
+            assert accepted == ["29", "26", "29"]
+            assert confirmed == ["13"]
+            assert client.sse.diagnostics()["duplicates"] == 1
+            assert client.sse.diagnostics()["stale"] == 1
+            assert client.sse.diagnostics()["accepted_below_cursor"] == 2
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
