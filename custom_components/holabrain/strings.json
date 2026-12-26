@@ -1,5 +1,23 @@
 {
   "services": {
+    "schedule_dishwasher": {
+      "name": "Schedule a dishwasher cycle",
+      "description": "Target the dishwasher programme selector. Choose a delay or a desired finish time for the staged cycle.",
+      "fields": {
+        "delay_hours": {
+          "name": "Start delay",
+          "description": "Whole hours from now, from 1 to 24."
+        },
+        "finish_by": {
+          "name": "Finish by",
+          "description": "Local date and time in Home Assistant. The estimated duration is subtracted and the delay is rounded down to whole hours. The cycle may finish earlier or later."
+        }
+      }
+    },
+    "cancel_dishwasher_schedule": {
+      "name": "Cancel a dishwasher timer",
+      "description": "Target the programme selector to cancel a pending cycle without starting it."
+    },
     "capture_snapshot": {
       "name": "Capture diagnostic snapshot",
       "description": "Save the appliance state currently cached in Home Assistant for comparison in diagnostics.",
@@ -443,6 +461,17 @@
       },
       "water_year": {
         "name": "Water this year"
+      },
+      "command_status": {
+        "name": "Last command",
+        "state": {
+          "idle": "No commands",
+          "sending": "Sending command",
+          "accepted": "Cloud accepted",
+          "confirmed": "Device state confirmed",
+          "unconfirmed": "Change unconfirmed",
+          "failed": "Send failed"
+        }
       }
     },
     "binary_sensor": {
@@ -645,6 +674,21 @@
     }
   },
   "exceptions": {
+    "delay_unsupported": {
+      "message": "Select the programme selector of a dishwasher with a start timer."
+    },
+    "delay_not_standby": {
+      "message": "The dishwasher must be in standby to schedule a cycle."
+    },
+    "delay_inactive": {
+      "message": "The dishwasher has no pending start to cancel."
+    },
+    "delay_invalid": {
+      "message": "Set one delay of 1–24 whole hours or a valid local finish time that allows such a delay."
+    },
+    "delay_no_duration": {
+      "message": "No duration is available for this programme and option. Choose a delay in hours."
+    },
     "snapshot_device_not_found": {
       "message": "The selected appliance is no longer in the account inventory."
     },

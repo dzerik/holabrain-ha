@@ -15,16 +15,16 @@ in diagnostics or tests. Keep all versions local. Verify each step in isolation.
 
 ## 0.33 · Schedule and verify
 
-- [ ] In `tests/test_command_tracking.py` submit a pending command. Require a
+- [x] In `tests/test_command_tracking.py` submit a pending command. Require a
   newer matching device report. Reject an optimistic echo, a poll that
   started earlier, and a delayed response for a superseded command.
-- [ ] Drive `coordinator.py` and `command_tracking.py` from accepted observations.
+- [x] Drive `coordinator.py` and `command_tracking.py` from accepted observations.
   Keep the latest outcome per appliance. Expire unconfirmed sends without retry.
-- [ ] Test E1 scheduling, cancellation, incompatible selections, midnight
+- [x] Test E1 scheduling, cancellation, incompatible selections, midnight
   and impossible finish times. Implement native appointments in
   `aiodollin/api/devices.py` and `dishwasher_schedule.py`. Preserve the draft
   on rejection. Expose both actions in the dishwasher planner.
-- [ ] Run `pytest --no-cov -k 'schedule or command_tracking or dishwasher or push'`
+- [x] Run `pytest --no-cov -k 'schedule or command_tracking or dishwasher or push'`
   and browser checks. Commit the paired 0.33.0 bump.
 
 ## 0.34 · Estimate costs

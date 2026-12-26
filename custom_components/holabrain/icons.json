@@ -113,6 +113,9 @@
       },
       "water_year": {
         "default": "mdi:water-outline"
+      },
+      "command_status": {
+        "default": "mdi:message-check-outline"
       }
     },
     "switch": {
@@ -149,6 +152,12 @@
     }
   },
   "services": {
+    "schedule_dishwasher": {
+      "service": "mdi:clock-start"
+    },
+    "cancel_dishwasher_schedule": {
+      "service": "mdi:clock-remove-outline"
+    },
     "capture_snapshot": {
       "service": "mdi:camera-outline"
     },

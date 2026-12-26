@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 
 from .dto.capability import CapabilityProfile
 
@@ -107,3 +109,70 @@ def cycle_previews(
             choice = "none" if extra == "default" else extra
             result.setdefault(programme_name(raw), {})[choice] = row
     return result
+
+
+def validate_appointment(instruction: Mapping[str, str | int]) -> None:
+    """Only allow E1 appointment fields, in the formats sent by plugin 1.0.48."""
+    required = {"modeEU", "addFuncEU", "power", "orderTime", "time", "tomorrow"}
+    if not required <= instruction.keys() <= required | {"washArea", "autoDoorOpen"}:
+        raise ValueError("Invalid E1 appointment fields")
+    clock = instruction["time"]
+    delay = instruction["orderTime"]
+    mode = instruction["modeEU"]
+    if not (
+        instruction["power"] == "2"
+        and isinstance(mode, str)
+        and _positive_number(mode, 255)
+        and instruction["addFuncEU"] in ("0", "1", "2", "4", "6")
+        and isinstance(delay, str)
+        and _positive_number(delay, 1440)
+        and int(delay) % 60 == 0
+        and isinstance(clock, str)
+        and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock)
+        and type(instruction["tomorrow"]) is int
+        and instruction["tomorrow"] in (0, 1)
+        and instruction.get("washArea", "3") in ("1", "2", "3")
+        and type(instruction.get("autoDoorOpen", 1)) is int
+        and instruction.get("autoDoorOpen", 1) in (1, 2)
+    ):
+        raise ValueError("Invalid E1 appointment values")
+
+
+def appointment_time(
+    now: datetime,
+    *,
+    delay_hours: int | None = None,
+    finish_by: datetime | None = None,
+    cycle_minutes: int | None = None,
+) -> dict[str, str | int]:
+    """Encode an elapsed delay and local clock for the same E1 appointment.
+
+    The 4150 allows 1-24 whole hours. Rounding down avoids promising a finish
+    later than requested. The plugin cannot encode DST folds or a second midnight.
+    """
+    if now.tzinfo is None or (delay_hours is None) == (finish_by is None):
+        raise ValueError("Provide local time and exactly one scheduling mode")
+    instant = now.astimezone(UTC)
+    if finish_by is not None:
+        if type(cycle_minutes) is not int or not 1 <= cycle_minutes <= 1440:
+            raise ValueError("Missing or invalid cycle duration")
+        deadline = (
+            finish_by.astimezone(now.tzinfo)
+            if finish_by.tzinfo else finish_by.replace(tzinfo=now.tzinfo)
+        )
+        if deadline.replace(fold=0).utcoffset() != deadline.replace(fold=1).utcoffset():
+            raise ValueError("Missing or ambiguous local deadline")
+        room = deadline.astimezone(UTC) - instant - timedelta(minutes=cycle_minutes)
+        delay_hours = room // timedelta(hours=1)
+    if type(delay_hours) is not int or not 1 <= delay_hours <= 24:
+        raise ValueError("Delay must be 1-24 whole hours")
+    start = (instant + timedelta(hours=delay_hours)).astimezone(now.tzinfo)
+    days = (start.date() - now.date()).days
+    if days not in (0, 1) or start.replace(fold=0).utcoffset() != start.replace(fold=1).utcoffset():
+        raise ValueError("Start time cannot be represented by an E1 appointment")
+    return {
+        "power": "2",
+        "time": start.strftime("%H:%M"),
+        "tomorrow": days,
+        "orderTime": str(delay_hours * 60),
+    }

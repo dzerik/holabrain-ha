@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appliance tools</title>
+<style>
+ body { margin: 0; font: 16px Arial; --primary-color:#047fa6; --divider-color:#ddd;
+   --card-background-color:white; --primary-text-color:#222; --secondary-text-color:#666; }
+</style>
+<main></main>
+<script type="module">
+import "../../custom_components/holabrain/www/holabrain-panel.js";
+const assert = (ok, message) => { if (!ok) throw Error(message); };
+const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+function sample() {
+  const hass = {
+    devices: {one:{id:"one",name:"Kitchen"},two:{id:"two",name:"Laundry"}},
+    entities:{},states:{},language:"en",locale:{language:"en"},user:{is_admin:true}
+  };
+  function add(id, role, state, attributes={}, device_id="one") {
+    const entity_id = "sensor."+id;
+    hass.entities[entity_id] = {device_id, entity_id, translation_key:role,
+      config_entry_id:"account",platform:"holabrain"};
+    hass.states[entity_id] = {state,entity_id,attributes:{friendly_name:role,...attributes}};
+  }
+  add("temp","temperature","50");
+  return {hass,add};
+}
+window.runCommandChecks = async () => {
+  const {hass,add}=sample();
+  const host=document.createElement("holabrain-device-card");
+  host.deviceId="one";
+  document.querySelector("main").replaceChildren(host);
+  for(const [status,label] of [["accepted","accepted"],["confirmed","SSE"],["unconfirmed","unconfirmed"],["idle",""]]){
+    add("action","command_status",status,{source:status==="confirmed"?"sse":null});
+    host.hass={...hass,entities:{...hass.entities}};
+    await settle();
+    const row=host.shadowRoot.querySelector('[role="status"]');
+    assert(label?row?.textContent.toLowerCase().includes(label.toLowerCase()):!row,"feedback "+status);
+  }
+  return "Receipt, confirmation source, timeout, idle";
+};
+</script>
+</html>

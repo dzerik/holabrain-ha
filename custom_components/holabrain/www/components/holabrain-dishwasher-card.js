@@ -19,6 +19,7 @@ import { renderEntityRow } from "./holabrain-controls.js";
 import { formatMinutes } from "../i18n.js";
 import { remainingEntities } from "../ha-registry.js";
 import { choices, extraPicker, finishTime, plannerStyles, programmePicker } from "./dishwasher-planner.js";
+import { scheduleControl, scheduleStyles } from "./dishwasher-schedule.js";
 import "./holabrain-controls.js";
 import "./holabrain-metric.js";
 import "./holabrain-stage-bar.js";
@@ -66,12 +67,22 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     return {
       ...super.properties,
       _pendingAction: { type: String, state: true },
+      _schedule: { state: true },
     };
   }
 
   constructor() {
     super();
     this._pendingAction = "";
+  }
+
+  willUpdate(changed) {
+    super.willUpdate(changed);
+    if (this._schedule && (
+      this._schedule.id !== this.entityIdFor("program_select") ||
+      !this.attrOf("program_select", "delay_supported") ||
+      this._status !== (this._schedule.cancel ? "delay" : "standby")
+    )) this._schedule = null;
   }
 
   connectedCallback() {
@@ -90,6 +101,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
       surfaces,
       controls,
       plannerStyles,
+      scheduleStyles,
       css`
         :host { display: block; min-width: 0; container: dishwasher / inline-size; }
         .surface { overflow: hidden; color: var(--primary-text-color); }
@@ -182,6 +194,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     if (power !== null && power !== "on") return "off";
     const fault = this.stateOf("fault");
     if (fault !== null && fault !== "none") return "fault";
+    if (this.attrOf("program_select", "delay_active")) return "delay";
     const stage = this.stateOf("wash_stage");
     if (stage === "finished") return "finished";
     if (this.isOn("running")) return "running";
@@ -345,13 +358,13 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const running = status === "running";
     const paused = status === "paused";
     const cycleRole = running || paused ? "running" : "start_cycle";
-    const cycle = this.stateObj(cycleRole);
+    const cycle = status === "delay" ? null : this.stateObj(cycleRole);
     if (!this.hasRole("power") && !cycle) return nothing;
     const powered = this.isOn("power");
     const available = this.isAvailable();
     // A never-pressed button has state "unknown". Only the running switch needs an on/off value.
     const canAct = cycleRole === "start_cycle"
-      ? status === "standby" && cycle?.state !== "unavailable"
+      ? status === "standby" && cycle?.state !== "unavailable" && !this._schedule
       : this.stateOf("running") !== null;
     return html`
       <div class="actions">
@@ -488,6 +501,7 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
         ${this._renderFault(t)}
         <div class="overview">${this._renderHero(device, t)}${this._renderActions(t)}</div>
         ${this._renderStage()}
+        ${scheduleControl(this)}
         ${modes.length ? programmePicker(this, modes) : nothing}
         <div class="sections">
           ${this._renderSettings(device, t, actionable, modes.length > 0)}

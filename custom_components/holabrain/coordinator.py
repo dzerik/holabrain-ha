@@ -76,6 +76,7 @@ from .aiodollin.trace import TraceEvent
 from .aiodollin.transport.mqtt import MqttClient, MqttFrame
 from .aiodollin.transport.sse import SseUpdate
 from .aiodollin.transport.ssl import build_client_ssl_context
+from .command_tracking import CommandTracker
 from .conditions import resolve_state
 from .const import (
     CONF_MODE,
@@ -254,6 +255,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.wash_configs: dict[str, dict[str, Any]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
+        self.commands = CommandTracker(hass, self.async_update_listeners, self._verify_command)
         self._published: dict[str, _OrderedState] = {}
         self._exclusive_tasks: set[asyncio.Task[Any]] = set()
         self._sse_generation: object | None = None
@@ -798,6 +800,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         await self._async_maybe_extend_token(explicit)
         errors = 0
         for thing_code in tuple(self.devices):
+            started = dt_util.utcnow()
             try:
                 state = await self._client.devices.async_get_state(thing_code)
             except SessionTakeoverError as err:
@@ -838,6 +841,8 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     continue
                 received_at = dt_util.utcnow()
                 online = parse_online(state.attributes.get("online"))
+                if online is not False and state.online:
+                    self.commands.observe(thing_code, state.attributes, "http", started)
                 source = "http_default" if online is None else "http"
                 polled[thing_code] = _OrderedState(state, received_at, source, received_at)
                 self.freshness.record_poll(thing_code, received_at, online)
@@ -924,6 +929,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self.snapshots.forget(thing_code)
             self.wash_configs.pop(thing_code, None)
             self.freshness.forget(thing_code)
+            self.commands.forget(thing_code)
             self._published.pop(thing_code, None)
             self._connection_receipts.pop(thing_code, None)
             if handoff := self.push_certificate.handoff:
@@ -938,11 +944,48 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             )
             self.drafts.pop(thing_code, None)
 
+    @callback
+    def _verify_command(self) -> None:
+        if not self._closed and self.mode == MODE_EXCLUSIVE:
+            self._snapshot_due = True
+            self.hass.async_create_task(self.async_request_refresh())
+
+    async def async_schedule_dishwasher(
+        self, thing_code: str, instruction: dict[str, str | int]
+    ) -> None:
+        """A reservation never starts the appliance locally."""
+        await self._send_tracked(
+            thing_code, instruction,
+            self._client.devices.async_schedule_dishwasher(thing_code, instruction),
+        )
+
+    async def _send_tracked(
+        self, thing_code: str, instruction: dict[str, Any], send: Coroutine[Any, Any, Any]
+    ) -> bool:
+        device = self.devices.get(thing_code)
+        ticket = self.commands.begin(thing_code, device.device_type if device else "", instruction)
+        try:
+            await send
+        except (Exception, asyncio.CancelledError):
+            self.commands.fail(thing_code, ticket)
+            raise
+        return self.commands.accept(thing_code, ticket)
+
     async def async_send_instruction(
         self, thing_code: str, instruction: dict[str, Any]
     ) -> None:
         """Send a control instruction and optimistically reflect it locally."""
-        await self._client.devices.async_send_instruction(thing_code, instruction)
+        if not await self._send_tracked(
+            thing_code, instruction,
+            self._client.devices.async_send_instruction(thing_code, instruction),
+        ):
+            return
+        if (
+            instruction.get("power") == "4"
+            and (device := self.devices.get(thing_code))
+            and device.device_type == "0xE1"
+        ):
+            return
         # Structured payloads (e.g. a cook programme's step list) are not status attributes.
         if thing_code in self.devices and all(isinstance(v, str) for v in instruction.values()):
             attributes, online = push_fields(instruction)
@@ -1247,7 +1290,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self.freshness.record_push(
                 code, receipt, status=status, online=online
             )
-            self._apply_delta(code, receipt.received_at, fields, online, "mqtt")
+            self._apply_delta(
+                code, receipt.received_at, fields, online, "mqtt", retained=receipt.retain
+            )
 
     def _decode_push(
         self, frame: MqttFrame
@@ -1285,6 +1330,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     "mqtt",
                     latest_source=frame.latest_source,
                     fill_missing=frame.fill_missing,
+                    retained=frame.receipt.retain,
                 )
 
     def _record_connection_receipt(
@@ -1306,6 +1352,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         *,
         latest_source: bool = True,
         fill_missing: bool = False,
+        retained: bool = False,
     ) -> None:
         if fields or online is not None:
             for polled in self._active_polls.values():
@@ -1322,6 +1369,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 )
                 published.record_sources(self.freshness)
                 updated = published.state
+                if (
+                    source != "optimistic" and not retained and latest_source
+                    and not fill_missing and updated.online
+                ):
+                    accepted = {
+                        k: v for k, v in fields.items() if published.field_times.get(k) == at
+                    }
+                    self.commands.observe(thing_code, accepted, source, at)
                 if updated is not before:
                     if source in ("mqtt", "sse"):
                         self._absorb_status_fields({thing_code: updated})
@@ -1364,6 +1419,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     async def async_shutdown(self) -> None:
         """Invalidate callbacks and join renewal before removing active credentials."""
         self._closed = True
+        self.commands.close()
         if self._debug_binding is not None:
             await self._debug_binding.async_close()
         cancelled = self._cancel_exclusive_tasks()

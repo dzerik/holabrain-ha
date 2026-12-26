@@ -55,13 +55,18 @@ function choice(card, role, value, row) {
   </button>`;
 }
 
+export function selectedPreview(card) {
+  const mode = card.stateOf("program_select");
+  // "none" is a valid extra. The generic state helper treats it as an empty reading.
+  const extra = card.hasRole("extra_option") ? card.stateObj("extra_option")?.state : "none";
+  return card.attrOf("program_select", "cycle_previews")?.[mode]?.[extra];
+}
+
 export function programmePicker(card, modes) {
   const t = card.t;
   const table = card.attrOf("program_select", "cycle_previews") || {};
   const mode = card.stateOf("program_select");
-  // "none" is a valid extra. The generic state helper treats it as an empty reading.
-  const extra = card.hasRole("extra_option") ? card.stateObj("extra_option")?.state : "none";
-  const plan = modes.includes(mode) && table[mode]?.[extra];
+  const plan = modes.includes(mode) && selectedPreview(card);
   const hasDefaults = modes.some(m => table[m]?.none);
   return html`<section class="section planner">
     <div class="picker-title">
@@ -79,7 +84,7 @@ export function programmePicker(card, modes) {
       ${plan.stages?.length ? html`<ol aria-label=${t("stage")}>
         ${plan.stages.map(step => html`<li>${t("stage_"+step)}</li>`)}
       </ol>` : nothing}
-      ${finishTime(card, plan.minutes)}
+      ${card._schedule ? nothing : finishTime(card, plan.minutes)}
     </div>` : nothing}
   </section>`;
 }

@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HolabrainConfigEntry
 from .dishwasher import build_dishwasher_entities
+from .dishwasher_schedule import async_setup_legacy_schedule_services
 from .entity import HolabrainEntity
 from .helpers import async_add_with_discovery, build_entities, select_options
 from .oven import build_oven_entities
@@ -28,6 +29,7 @@ async def async_setup_entry(
     entry: HolabrainConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    async_setup_legacy_schedule_services()
     coordinator = entry.runtime_data.coordinator
     async_add_with_discovery(
         entry,

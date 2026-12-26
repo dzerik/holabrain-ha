@@ -76,6 +76,86 @@ window.mountRefactorDemo = async () => {
   window.refactorDemo = {...mock, panel};
   return window.refactorDemo;
 };
+window.runScheduleChecks = async () => {
+  const {hass, state} = makeHass();
+  hass.user.is_admin = false;
+  hass.config = {time_zone: "Europe/Moscow"};
+  hass.states["switch.demo_running"].state = "unknown";
+  hass.states["sensor.demo_wash_stage"].state = "unknown";
+  const select = hass.states["select.demo_programme"];
+  const card = document.createElement("holabrain-dishwasher-card");
+  card.hass = hass;
+  card.deviceId = "dishwasher";
+  document.querySelector("#mount").replaceChildren(card);
+  const update = async () => {
+    card.hass = {...hass, states:{...hass.states}};
+    await card.updateComplete;
+  };
+  const root = card.shadowRoot;
+  const find = name => root.querySelector('[data-schedule="' + name + '"]');
+  const edit = async (name, value) => {
+    find(name).value = value;
+    find(name).dispatchEvent(new Event("change"));
+    await card.updateComplete;
+  };
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.parse("2026-12-26T19:40:00Z");
+    await update();
+    assert(!find("open"), "Timer is hidden without an advertised capability");
+    select.attributes.delay_supported = true;
+    await update();
+    find("open").click();
+    await card.updateComplete;
+    assert(find("finish").disabled && !state.calls.length, "Finish time requires the selected estimate");
+    await edit("hours", "3");
+    assert(find("preview").textContent.includes("01:40"), "Start is in HA time with midnight rollover");
+    find("submit").click();
+    await card.updateComplete;
+    assert(state.calls[0].domain === "holabrain" && state.calls[0].service === "schedule_dishwasher" &&
+      state.calls[0].data.entity_id === select.entity_id && state.calls[0].data.delay_hours === 3,
+      "A timer uses only the programme selector and a whole hour delay");
+    select.attributes.cycle_previews = {rapid:{none:{minutes:150}}};
+    await update();
+    if (!find("finish")) { find("open").click(); await card.updateComplete; }
+    find("finish").click();
+    await card.updateComplete;
+    await edit("deadline", "2026-12-27T01:00");
+    assert(find("submit").disabled, "An impossible deadline must not silently start now or tomorrow");
+    await edit("deadline", "2026-12-27T05:00");
+    const preview = find("preview").textContent;
+    const form = root.querySelector(".schedule");
+    assert(form.scrollWidth <= form.clientWidth + 1, "The timer fits a narrow card");
+    assert(preview.includes("01:40") && preview.includes("04:10") && preview.includes("Europe/Moscow"),
+      "Preview shows both times after rounding down, with the HA time zone");
+    assert(!find("submit").disabled && state.calls.length === 1, "Editing a deadline sends nothing");
+    find("submit").click();
+    await card.updateComplete;
+    assert(state.calls[1].data.finish_by === "2026-12-27T05:00" &&
+      !("delay_hours" in state.calls[1].data), "Backend computes the delay from the current staged cycle");
+    select.attributes.delay_active = true;
+    select.attributes.delay_remaining = 137;
+    select.last_updated = "2026-12-26T19:38:00Z";
+    await update();
+    assert(!find("open") && find("countdown").textContent.includes("2 h 15 min"),
+      "Only the reported timer drives the countdown");
+    assert(!root.querySelector('[data-role-action="start_cycle"]:enabled'), "No immediate start while pending");
+    find("cancel").click();
+    await card.updateComplete;
+    assert(state.calls.length === 2, "Cancel asks for confirmation");
+    find("confirm").click();
+    await card.updateComplete;
+    assert(state.calls[2].service === "cancel_dishwasher_schedule" &&
+      state.calls[2].data.entity_id === select.entity_id, "Cancel targets only the selected machine");
+    select.attributes.delay_active = false;
+    await update();
+    assert(root.querySelector('[data-role-action="start_cycle"]:enabled'),
+      "A later standby report restores immediate start");
+    return "Delay, finish deadline, timer countdown and cancellation";
+  } finally {
+    Date.now = realNow;
+  }
+};
 window.runCycleChecks = async () => {
   const {hass, state} = makeHass();
   hass.user.is_admin = false;

@@ -1,5 +1,23 @@
 {
   "services": {
+    "schedule_dishwasher": {
+      "name": "Idish yuvish mashinasini kechiktirib ishga tushirish",
+      "description": "Dastur tanlash obyektini ko‘rsating. Tanlangan sikl uchun kechikish yoki kerakli tugash vaqtini belgilang.",
+      "fields": {
+        "delay_hours": {
+          "name": "Ishga tushirishni kechiktirish",
+          "description": "Hozirdan boshlab 1 dan 24 gacha butun soat."
+        },
+        "finish_by": {
+          "name": "Tugatish muddati",
+          "description": "Sana va vaqt Home Assistant vaqt mintaqasida. Taxminiy davomiylik ayirilgach, kechikish butun soatgacha pastga yaxlitlanadi. Haqiqiy tugash vaqti farq qilishi mumkin."
+        }
+      }
+    },
+    "cancel_dishwasher_schedule": {
+      "name": "Idish yuvish mashinasining kechiktirilgan ishga tushishini bekor qilish",
+      "description": "Yuvishni boshlamasdan kechikishni bekor qilish uchun dastur tanlash obyektini ko‘rsating."
+    },
     "capture_snapshot": {
       "name": "Diagnostika suratini saqlash",
       "description": "Qurilmaning Home Assistant keshidagi joriy holatini diagnostikada taqqoslash uchun saqlaydi.",
@@ -443,6 +461,17 @@
       },
       "water_year": {
         "name": "Yillik suv"
+      },
+      "command_status": {
+        "name": "Oxirgi buyruq",
+        "state": {
+          "idle": "Buyruqlar yo‘q",
+          "sending": "Buyruq yuborilmoqda",
+          "accepted": "Bulut buyruqni qabul qildi",
+          "confirmed": "Qurilma holatni tasdiqladi",
+          "unconfirmed": "O‘zgarish tasdiqlanmadi",
+          "failed": "Yuborish xatosi"
+        }
       }
     },
     "binary_sensor": {
@@ -645,6 +674,21 @@
     }
   },
   "exceptions": {
+    "delay_unsupported": {
+      "message": "Kechiktirishni qo‘llaydigan idish yuvish mashinasining dastur tanlash obyektini ko‘rsating."
+    },
+    "delay_not_standby": {
+      "message": "Ishga tushirishni faqat kutish rejimida kechiktirish mumkin."
+    },
+    "delay_inactive": {
+      "message": "Bekor qilish uchun kechiktirilgan ishga tushirish yo‘q."
+    },
+    "delay_invalid": {
+      "message": "1 dan 24 gacha butun soatlik kechikish yoki shunday kechikishga imkon beruvchi mahalliy tugash vaqtini kiriting."
+    },
+    "delay_no_duration": {
+      "message": "Bu dastur va tanlangan parametr davomiyligi noma’lum. Kechikishni soatlarda ko‘rsating."
+    },
     "snapshot_device_not_found": {
       "message": "Tanlangan qurilma hisobdagi qurilmalar roʻyxatida endi yoʻq."
     },

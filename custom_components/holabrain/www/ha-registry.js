@@ -40,6 +40,7 @@ export const KNOWN_ROLES = [
   "exclusive_mode",
   "refresh_now",
   "refresh_token",
+  "command_status",
   // consumption, aggregated by the cloud rather than read off the appliance
   "energy_month",
   "energy_year",
@@ -184,7 +185,9 @@ export function buildDevices(hass, registry) {
         ["exclusive_mode", "refresh_now", "refresh_token"].includes(roleFor(entityId, entry))),
       configEntries: [...new Set(items.map(item => item.entry.config_entry_id).filter(Boolean))],
       visibleEntityIds: items
-        .filter((item) => !item.entry?.hidden && !item.entry?.hidden_by)
+        // The shared card presents command feedback above the appliance.
+        .filter((item) => !item.entry?.hidden && !item.entry?.hidden_by &&
+          item.entityId !== roles.command_status)
         .map((item) => item.entityId),
     });
   }

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Set or cancel the appliance timer on supported dishwashers. Set a delay
+  in hours or pick a finish deadline based on the selected cycle.
+- A per-appliance command sensor distinguishes a cloud receipt from a matching
+  state report. An unanswered write is never repeated by the verifier.
 - Choose a dishwasher programme by duration and temperature in the panel
   and Lovelace card. Preview the selected extra, cycle stages and estimated
   finish before starting. During a wash the card uses the actual countdown.
