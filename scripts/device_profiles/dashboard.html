@@ -180,7 +180,7 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings, links} =
+const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings, links, formulas, recipes} =
   JSON.parse($("profile").textContent);
 const levels = {
   discovered:"Найдено", described:"Описано", reproduced:"Воспроизведено",
@@ -414,7 +414,14 @@ function group(title, rows) {
   add(section, "summary", title);
   for (const row of rows) add(section, "p", row);
 }
+function expression(node) {
+  const [op, a, b] = node;
+  return op === "constant" || op === "field" ? String(a) : "(" + expression(a) + " " + op + " " + expression(b) + ")";
+}
+group("Вычисляемые поля · " + formulas.length, formulas.map(f => f.name + " = " + expression(f.expression)));
 group("Связи полей · " + links.length, links.map(linkText));
+group("Составные команды", recipes.filter(r => r.fields.length > 1).map(r =>
+  join([r.event, r.fields.join(", "), r.unresolved.length ? "Есть неизвестные условия" : ""])));
 group("Группы состояний", Object.entries(axes).map(([k, values]) => k + " — " + values.join(", ")));
 group("Правила выбора", rules.map(r => join([r.kind, r.guard, r.target])));
 group("Переходы в интерфейсе", transitions.map(t =>

@@ -51,7 +51,15 @@ def _diff(new: dict, old: dict) -> dict:
         "regressions": regressions,
         "sections_changed": [
             k
-            for k in ("artifacts", "commands", "capabilities", "warnings", "links")
+            for k in (
+                "artifacts",
+                "commands",
+                "capabilities",
+                "warnings",
+                "links",
+                "formulas",
+                "recipes",
+            )
             if _section(old, k) != _section(new, k)
         ],
         "behavior_changed": [
@@ -118,6 +126,7 @@ def _registry(profile: dict) -> dict | None:
     props = profile["properties"]
     keys = {k for k in props if not k.startswith("lua.")}
     reference = referenced_keys(category)
+    derived = {f["name"] for f in profile.get("formulas", [])}
     missing = []
     for platform, specs in (
         ("sensor", category.sensors),
@@ -138,6 +147,8 @@ def _registry(profile: dict) -> dict | None:
         "reference_keys": len(reference),
         "matched_names": sorted(keys & reference),
         "missing_names": sorted(reference - keys),
+        "derived_only": sorted((reference - keys) & derived),
+        "unexplained_names": sorted(reference - keys - derived),
         "extra_names": sorted(keys - reference),
         "review_descriptors": missing,
         "review_state_rules": len(category.states),
@@ -164,6 +175,10 @@ def audit(profile: dict, previous: dict | None = None, *, registry: bool = False
         "links": dict(Counter(link["confidence"] for link in profile.get("links", []))),
         "behavior": {k: len(v) for k, v in profile["behavior"].items()},
         "commands": len(profile["commands"]),
+        "formulas": len(profile.get("formulas", [])),
+        "templates": len(profile.get("recipes", [])),
+        "compound": sum(len(cmd["fields"]) > 1 for cmd in profile.get("recipes", [])),
+        "unresolved": sum(bool(cmd["unresolved"]) for cmd in profile.get("recipes", [])),
         "platforms": dict(Counter(e["platform"] for e in projection["entities"].values())),
         "pending": len(projection["pending"]),
         "warnings": profile["warnings"],

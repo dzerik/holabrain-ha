@@ -105,6 +105,8 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
         "device": {k: device.get(k) for k in ("model", "type", "subtype")},
         "fields": fields,
         "links": profile.get("links", []),
+        "formulas": profile.get("formulas", []),
+        "recipes": profile.get("recipes", []),
         "warnings": profile.get("warnings", []),
         "axes": axes,
         "rules": [
