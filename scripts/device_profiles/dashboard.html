@@ -75,6 +75,10 @@ aside button {flex-grow:1}
 textarea {display:block; width:100%; margin-top:10px; resize:vertical; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:8px}
 #notice:not(:empty) {margin-top:12px}
 #stats {margin:10px 0}
+#evidence {border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:16px}
+#evidence .totals {display:flex; flex-wrap:wrap; gap:8px; margin:10px 0}
+#evidence .totals b {background:var(--wash); color:var(--sea); border-radius:8px; padding:6px 10px; font-size:14px}
+#evidence details {max-height:300px; overflow:auto}
 #logic {margin-bottom:20px}
 #logic p {line-height:1.55; padding:6px; border-left:2px solid var(--line); font-size:14px}
 #logic summary {font-weight:600; color:var(--sea)}
@@ -183,9 +187,11 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
           <option value="all">Все функции</option>
           <option value="confirmed">Подтверждённые</option>
           <option value="conflict">С конфликтами</option>
-          <option value="write">С записью</option>
+          <option value="write">Упоминаются в командах</option>
           <option value="codec">Поля кодека</option>
           <option value="other">Остальные поля</option>
+          <option value="journal" hidden>Из журнала</option>
+          <option value="varying" hidden>Менялись в журнале</option>
           <option value="bound">В карточке</option>
           <option value="errors">Ошибки привязки</option>
         </select>
@@ -212,6 +218,7 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
         </details>
       </div>
       <div id="research">
+        <div id="evidence" hidden></div>
         <h2>Поведение</h2>
         <p id="stats"></p>
         <div id="logic"></div>
@@ -282,7 +289,7 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
 @@ENGINE@@
 const $ = id => document.getElementById(id);
 const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions,
-  warnings, links, formulas, recipes, interface: screenRows, locale: initialLocale} =
+  warnings, links, formulas, recipes, interface: screenRows, locale: initialLocale, learning} =
   JSON.parse($("profile").textContent);
 const levels = {
   discovered:"Найдено", described:"Описано", reproduced:"Воспроизведено",
@@ -302,7 +309,13 @@ const conflict = f => f.conflicts.length > 0;
 const manual = f => !f.platform && f.domains.length > 0;
 const confirmed = f => f.verification === "confirmed";
 const writable = f => f.access.includes("write");
+const fieldAccess = f => {
+  if (f.platform === "sensor" || f.platform === "binary_sensor") return ["только чтение"];
+  return f.access.map(a => a === "write" && !confirmed(f) ? "найдена команда" : accessNames[a]);
+};
 const predicates = {
+  journal:f=>!!learning && Object.hasOwn(learning.fields,f.key),
+  varying:f=>learning?.fields[f.key]?.changes>0,
   all:()=>true, confirmed, conflict, write:writable, bound:f=>f.bound,
   codec:f=>f.key.startsWith("lua."), other:f=>!f.key.startsWith("lua."),
   errors:f=>f.error?.textContent
@@ -354,7 +367,7 @@ function showField(f, i) {
     input.addEventListener("input", update);
     input.addEventListener("change", filter);
   }
-  const access = f.access.map(a => accessNames[a]);
+  const access = fieldAccess(f);
   f.info = add(control, "small", join([f.key.startsWith("lua.") ? "Кодек" : f.platform, ...access]), "access");
   const details = f.details = add(f.row, "details");
   const status = join([
@@ -380,6 +393,11 @@ function showField(f, i) {
   if (f.on != null) add(details, "p", "Включено " + f.on + " · выключено " + f.off);
   for (const [k,v] of Object.entries(f.when)) add(details, "p", "Доступно при " + k + " = " + v);
   for (const note of f.conflicts) add(details, "p", note, "warn");
+  if (predicates.journal(f)) {
+    const stat = learning.fields[f.key];
+    add(details, "p", join(["HTTP " + (stat.http || 0), "SSE " + (stat.sse || 0),
+      "Различных значений " + stat.distinct, "Изменений " + (stat.changes || 0)]), "good");
+  }
   for (const link of links) {
     if (link.left === f.key || link.right === f.key)
       add(details, "p", linkText(link), link.confidence === "conflict" ? "warn" : "");
@@ -469,11 +487,11 @@ function mode(research, simulation = false, browse = false) {
   $("builder").hidden = studying;
   $("research").hidden = !studying;
   $("manualLabel").hidden = studying || !amount(manual);
-  $("jump").textContent = studying ? "К командам" : "К выгрузке карточки";
+  $("jump").textContent = studying ? (learning ? "К наблюдениям и командам" : "К командам") : "К выгрузке карточки";
   for (const f of fields) {
     f.details.open = false;
     f.info.textContent = studying ? join([f.key.startsWith("lua.") ? "Кодек" : f.platform,
-      ...f.access.map(a => accessNames[a])]) : "Привязка недоступна";
+      ...fieldAccess(f)]) : "Привязка недоступна";
     if (f.input) {
       f.input.hidden = f.error.hidden = studying;
       f.info.hidden = !studying;
@@ -546,11 +564,40 @@ for (const command of commands) {
   if (command.requires?.length) add(details, "p", "Требования — " + command.requires.join(", "));
   add(details, "p", join([command.source, command.evidence]));
 }
+if (learning) {
+  const panel=$("evidence");
+  panel.hidden=false;
+  for (const key of ["journal","varying"]) $("filter").querySelector('option[value="'+key+'"]').hidden=false;
+  const reasons = {
+    no_response:"Нет ответа", rejected:"Ошибка ответа", compound:"Составная команда",
+    no_baseline:"Нет свежего исходного снимка", unchanged:"Значение уже совпадало",
+    superseded:"Получена следующая команда", no_followup:"Нет нового статуса",
+    overlap:"События пересеклись", late:"Ответ вне интервала", invalid_command:"Неполная команда",
+    matched:"Статус изменился и совпал", different:"Статус не совпал", interrupted:"Последовательность прервана"
+  };
+  add(panel,"h2","Наблюдения из журнала");
+  const totals=add(panel,"div","","totals");
+  for (const text of ["HTTP "+(learning.frames.http || 0),"SSE "+(learning.frames.sse || 0),
+      "Полей "+Object.keys(learning.fields).length]) add(totals,"b",text);
+  add(panel, "p", join(["Журналов " + learning.sessions, "Событий " + learning.events,
+    "Вытеснено из журнала " + learning.dropped,
+    "Пропущено при разборе " + Object.values(learning.skipped).reduce((a,b)=>a+b,0)]));
+  const commands=add(panel,"details");
+  commands.open=true;
+  add(commands,"summary","Принято облаком "+learning.commands.filter(c=>c.accepted).length+" из "+learning.commands.length+
+    " · совпало со статусом "+(learning.outcomes.matched || 0));
+  for (const row of learning.commands) add(commands,"p",join([row.fields.join(", "),
+    row.accepted ? "Принято" : "Нет подтверждения", reasons[row.outcome],
+    row.via?.toUpperCase(),row.lag_ms!=null ? row.lag_ms+" мс" : ""]));
+  add(panel,"small","Сопоставление по времени не даёт прав на отправку команд.");
+}
 fields.forEach(showField);
 @@SCREENS@@
 @@CONTROLS@@
 update();
-mode(!fields.some(f => f.platform || f.entity), location.hash === "#simulator",
+const journalView = !!learning && location.hash === "#journal";
+if (journalView) $("filter").value = "journal";
+mode(journalView || !fields.some(f => f.platform || f.entity), location.hash === "#simulator",
   location.hash === "#screens" && !$("browse").hidden);
 </script>
 </body>

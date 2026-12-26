@@ -62,6 +62,7 @@ def _diff(new: dict, old: dict) -> dict:
                 "recipes",
                 "interface",
                 "screen_paths",
+                "learning",
             )
             if _section(old, k) != _section(new, k)
         ],
@@ -187,6 +188,16 @@ def audit(profile: dict, previous: dict | None = None, *, registry: bool = False
         "pending": len(projection["pending"]),
         "warnings": profile["warnings"],
     }
+    if learning := profile.get("learning"):
+        report["learning"] = {
+            k: learning[k]
+            for k in ("sessions", "events", "frames", "dropped", "outcomes", "skipped")
+        }
+        report["learning"]["observed_keys"] = len(learning["fields"])
+        report["learning"]["accepted"] = sum(item["accepted"] for item in learning["commands"])
+        report["learning"]["varying_keys"] = sorted(
+            k for k, v in learning["fields"].items() if v.get("changes")
+        )
     if previous is not None:
         report["diff"] = _diff(profile, previous)
     if registry:

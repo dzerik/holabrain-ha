@@ -115,6 +115,7 @@ def export_dashboard(
         "fields": fields,
         "interface": rows,
         "locale": locale,
+        "learning": profile.get("learning"),
         "links": profile.get("links", []),
         "formulas": profile.get("formulas", []),
         "recipes": profile.get("recipes", []),

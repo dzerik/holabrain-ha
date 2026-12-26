@@ -12,6 +12,7 @@ from .dashboard import export_dashboard
 from .domains import infer_domains
 from .formulas import extract_formulas
 from .interface import build_interface
+from .journal import journal_target, learn
 from .links import infer_links
 from .literals import extract_literals
 from .model import Profile, device_id, read_json, validate, write_json
@@ -58,8 +59,15 @@ def _identity(args, trace: dict, diagnostics: list) -> dict:
 def compile_profile(args: argparse.Namespace) -> dict:
     trace = read_json(args.trace) if args.trace else {}
     diagnostics = [read_json(path) for path in args.diagnostics]
+    if args.device_ref:
+        for doc in diagnostics:
+            data = doc.get("data", doc)
+            if "devices" in data:
+                if args.device_ref not in data["devices"]:
+                    raise ValueError("Selected device is missing from diagnostics")
+                data["devices"] = {args.device_ref: data["devices"][args.device_ref]}
     p = Profile(_identity(args, trace, diagnostics))
-    if not any((diagnostics, trace, args.plugin, args.graph, args.cloud, args.codec)):
+    if not any((diagnostics, trace, args.plugin, args.graph, args.cloud, args.codec, args.journal)):
         raise ValueError("Supply at least one source of evidence")
     source = add_plugins(p, args.plugin, args.codec, args.graph)
     samples = [s for data in diagnostics for s in snapshots(p, data)]
@@ -97,7 +105,11 @@ def compile_profile(args: argparse.Namespace) -> dict:
             p.data["warnings"].append(f"{result['engine']}: incomplete experiment")
         if result.get("runs") == 0:
             p.data["warnings"].append(f"{result['engine']}: no handler executed")
-    resolve(p, samples, trace)
+    observed = {}
+    if args.journal:
+        ref = journal_target(p.data["device"], diagnostics, args.device_ref)
+        observed = learn(p, [read_json(path) for path in args.journal], ref)
+    resolve(p, samples, trace, journal_values=observed)
     keys = {k for k in p.data["properties"] if not k.startswith("lua.")}
     infer_domains(p.data, extract_literals(source, keys) if source else [])
     p.data["links"] = infer_links(p.data, trace.get("pairs"))
@@ -119,8 +131,11 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--protocol", type=int)
     for key in ("plugin", "graph", "trace", "lua-engine"):
         build.add_argument("--" + key, type=Path)
-    for key in ("codec", "diagnostics", "cloud", "probe"):
+    for key in ("codec", "diagnostics", "cloud", "probe", "journal"):
         build.add_argument("--" + key, type=Path, action="append", default=[])
+    build.add_argument(
+        "--device-ref", help="Device pseudonym in a local HA journal or account report"
+    )
     build.add_argument("--probe-js", action="store_true", help="Opt into isolated JS experiments")
     dashboard = commands.add_parser("dashboard", help="Export offline explorer and Lovelace card")
     dashboard.add_argument("profile", type=Path)

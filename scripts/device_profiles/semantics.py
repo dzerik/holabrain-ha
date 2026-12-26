@@ -125,7 +125,13 @@ def _confirmed(key: str, prop: dict, exchanges: list, guards: dict) -> bool:
     return seen == domain
 
 
-def resolve(p: Profile, samples: list[dict], trace: dict | None = None) -> None:
+def resolve(
+    p: Profile,
+    samples: list[dict],
+    trace: dict | None = None,
+    *,
+    journal_values: dict[str, list] | None = None,
+) -> None:
     """Apply a model-bound observation set. Never retain original status values or IDs."""
     trace = trace or {}
     device = p.data["device"]
@@ -134,6 +140,8 @@ def resolve(p: Profile, samples: list[dict], trace: dict | None = None) -> None:
             raise ValueError("Evidence must declare the full matching device identity")
         match_device(p, trace["device"])
     values = defaultdict(list)
+    for key, observations in (journal_values or {}).items():
+        values[key].extend(observations)
     definitions = trace.get("definitions", {})
     exchanges = trace.get("exchanges", [])
     inputs = [*samples, *trace.get("samples", [])]

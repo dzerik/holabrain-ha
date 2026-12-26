@@ -44,6 +44,10 @@ python -m scripts.device_profiles build --type 0xE1 --model 760EY179 \
 - `--diagnostics` accepts one device or an account with exactly one matching
   device. Use `--subtype` and `--protocol` to narrow the match. Repeat the flag
   for more observations. Prefer a single-device download.
+- [Learn from HA journals](profile-learning.md) with one `--journal` per
+  independent recording. Use account diagnostics for automatic device matching
+  or pass the precise pseudonym with `--device-ref`. Journal observations can
+  discover sensors and correlate commands but never authorize controls.
 - `--cloud` accepts a module list, a response containing `module` and optional
   `sn8Config.moduleParams`, or a cached capability profile. Check the source
   model before importing a bare list. Conflicting definitions require review.
