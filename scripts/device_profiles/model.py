@@ -18,7 +18,13 @@ _PRIVATE = re.compile(
 
 def valid_key(key: Any) -> bool:
     """Drop identifiers and personal data at ingestion, including from raw HA snapshots."""
-    return isinstance(key, str) and bool(_KEY.fullmatch(key)) and not _PRIVATE.search(key)
+    envelope = {"messageNo", "clientId", "timeStamp", "online", "deviceType", "thingCode"}
+    return (
+        isinstance(key, str)
+        and bool(_KEY.fullmatch(key))
+        and not _PRIVATE.search(key)
+        and key not in envelope
+    )
 
 
 def device_id(

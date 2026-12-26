@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .collect import add_cloud, add_plugins, add_probe, snapshots
 from .model import Profile, device_id, read_json, validate, write_json
+from .project import project
 from .semantics import resolve
 
 
@@ -110,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
         profile = compile_profile(args)
         args.out.mkdir(parents=True)
         write_json(args.out / "profile.json", profile)
+        filename = "ha.json" if profile["device"]["model"] else "ha.draft.json"
+        write_json(args.out / filename, project(profile))
         print(
             f"{args.out}: {len(profile['properties'])} properties, "
             f"{len(profile['commands'])} command groups"

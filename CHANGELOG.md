@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Load local scalar profiles after model matching and require confirmed status changes for controls.
 - Combine partial state machines with units, choices, guards and verified per-code status changes.
 - Capture JS reads and requested keys offline using synthetic state and mocked bridges.
 - Probe local Lua codecs with bounded synthetic inputs and retain field dependencies without frames.

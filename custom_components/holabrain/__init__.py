@@ -28,6 +28,7 @@ from .coordinator import HolabrainCoordinator, async_cleanup_entry_storage
 from .debug import get_debug_manager
 from .debug_services import async_setup_debug_services
 from .dishwasher_schedule import async_setup_schedule_services
+from .generated import GeneratedProfiles
 from .history import async_setup_history_services
 from .http_client import async_create_http_client
 from .maintenance import async_setup_maintenance
@@ -111,6 +112,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HolabrainConfigEntry) ->
             country=entry.data.get("country", "RU"), device_id=device_id, trace_sink=binding.emit,
         )
         coordinator = HolabrainCoordinator(hass, entry, client, debug_binding=binding)
+        coordinator.generated_profiles = await hass.async_add_executor_job(
+            GeneratedProfiles.load, hass.config.path("holabrain_profiles")
+        )
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = HolabrainData(coordinator=coordinator, client=client, http=http)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
