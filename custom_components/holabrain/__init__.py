@@ -138,11 +138,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: HolabrainConfigEntry) -
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: HolabrainConfigEntry) -> None:
-    """Apply an options change.
-
-    Only the panel toggle lives in options, and it is independent of the entities, so
-    there is nothing to reload — flipping the sidebar entry is enough.
-    """
+    """Apply the panel toggle and reprice programme estimates without polling."""
+    entry.runtime_data.coordinator.async_update_listeners()
     await _async_sync_panel(hass, extra=entry)
 
 

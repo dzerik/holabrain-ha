@@ -1,6 +1,7 @@
 /** Display the bound appliance's estimates. Only HA selects can offer choices. */
 import { css, html, nothing } from "../lit-base.js";
 import { formatMinutes } from "../i18n.js";
+import { estimateSummary } from "./estimates.js";
 
 const ICONS = {
   auto: "auto-fix", intensive: "pot-steam-outline", universal: "silverware-fork-knife",
@@ -67,6 +68,11 @@ export function programmePicker(card, modes) {
   const table = card.attrOf("program_select", "cycle_previews") || {};
   const mode = card.stateOf("program_select");
   const plan = modes.includes(mode) && selectedPreview(card);
+  const extra = card.hasRole("extra_option") ? card.stateObj("extra_option")?.state : "none";
+  const usage = modes.includes(mode) && estimateSummary(
+    card.attrOf("program_select", "cycle_estimates"), mode, extra,
+    card.hass?.locale?.language || card.hass?.language,
+  );
   const hasDefaults = modes.some(m => table[m]?.none);
   return html`<section class="section planner">
     <div class="picker-title">
@@ -85,6 +91,17 @@ export function programmePicker(card, modes) {
         ${plan.stages.map(step => html`<li>${t("stage_"+step)}</li>`)}
       </ol>` : nothing}
       ${card._schedule ? nothing : finishTime(card, plan.minutes)}
+    </div>` : nothing}
+    ${usage ? html`<div class="cycle-usage" aria-live="polite">
+      <div class="usage-title">
+        <span>${usage.title}</span>
+        ${usage.url ? html`<a href=${usage.url} target="_blank" rel="noreferrer">
+          ${usage.source}<ha-icon icon="mdi:open-in-new"></ha-icon>
+        </a>` : html`<span>${usage.source}</span>`}
+      </div>
+      ${usage.water ? html`<span><ha-icon icon="mdi:water-outline"></ha-icon>${usage.water}</span>` : nothing}
+      ${usage.energy ? html`<span><ha-icon icon="mdi:flash-outline"></ha-icon>${usage.energy}</span>` : nothing}
+      ${usage.total ? html`<strong>≈ ${usage.total}</strong>` : nothing}
     </div>` : nothing}
   </section>`;
 }
@@ -128,6 +145,16 @@ export const plannerStyles = css`
     background:color-mix(in srgb,var(--hb-accent) 6%,transparent);
     padding:13px 15px; border-radius:8px; font-variant-numeric:tabular-nums; }
   .duration { gap:3px 12px; }
+  .cycle-usage, .usage-title, .cycle-usage > span, .usage-title a {
+    display:flex; flex-wrap:wrap; align-items:center; gap:4px;
+  }
+  .cycle-usage { margin-top:14px; gap:6px 16px; font-variant-numeric:tabular-nums; }
+  .cycle-usage > span { flex-wrap:nowrap; }
+  .cycle-usage strong { margin-inline-start:auto; }
+  .cycle-usage ha-icon { color:var(--hb-accent); --mdc-icon-size:18px; }
+  .usage-title { width:100%; justify-content:space-between; color:var(--hb-muted); font-size:13px; }
+  .usage-title a { color:var(--hb-accent); }
+  .usage-title ha-icon { --mdc-icon-size:14px; }
   .duration strong { font-size:20px; font-weight:600; }
   .heat { gap:3px; font-size:16px; }
   .heat ha-icon { --mdc-icon-size:18px; }

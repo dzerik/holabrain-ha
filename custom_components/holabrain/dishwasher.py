@@ -21,10 +21,17 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.util import dt as dt_util
 
-from .aiodollin.dishwasher import appointment_time, compatible_extra, cycle_previews, programmes
+from .aiodollin.dishwasher import (
+    appointment_time,
+    compatible_extra,
+    cycle_estimates,
+    cycle_previews,
+    programmes,
+)
 from .const import DOMAIN
 from .coordinator import HolabrainCoordinator
 from .entity import HolabrainEntity
+from .estimates import with_costs
 from .helpers import iter_configs, supports
 from .registry import DishwasherConfig
 
@@ -171,7 +178,7 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
 
     _attr_translation_key = "program_select"
     _unrecorded_attributes = frozenset({
-        "cycle_previews", "reported_cycle_stages", "delay_remaining",
+        "cycle_previews", "reported_cycle_stages", "delay_remaining", "cycle_estimates",
     })
 
     def __init__(self, coordinator, thing_code: str, cfg: DishwasherConfig) -> None:
@@ -190,18 +197,30 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
                 minutes = int(remaining)
                 if minutes <= 1440:
                     attributes["delay_remaining"] = minutes
-        config = self.coordinator.wash_configs.get(self._thing_code)
-        if not config:
-            return attributes
-        door = self._value("autoDoorOpen")
-        table = cycle_previews(config, str(door) if door is not None else None)
+        config = self.coordinator.wash_configs.get(self._thing_code, {})
+        door = self._staged_or_reported("autoDoorOpen")
+        table = cycle_previews(config, door)
+        programs = self._programs()
+        zone = self._staged_or_reported(self._cfg.zone_key) or self._cfg.default_zone
+        resources = {}
+        if zone == self._cfg.default_zone or not supports(
+            self.coordinator, self._thing_code, self._cfg.zone_capability
+        ):
+            model = self.coordinator.devices[self._thing_code].model
+            resources = cycle_estimates(config, door, model, programs)
+        estimates = {}
         previews = {}
         live = self.coordinator.machine_state(self._thing_code) in ("running", "pause")
         mode = str(self._value(self._cfg.mode_key))
         extra = str(self._value(self._cfg.extra_key))
-        for name, code in self._programs().items():
+        for name, code in programs.items():
+            choices = self._extras(code)
+            for label, estimate in resources.get(name, {}).items():
+                if label in choices:
+                    estimates.setdefault(name, {})[label] = with_costs(
+                        estimate, self.coordinator.config_entry.options, self.hass.config.currency
+                    )
             if name in table:
-                choices = self._extras(code)
                 rows = {k: v for k, v in table[name].items() if k in choices}
                 if rows:
                     previews[name] = rows
@@ -212,6 +231,8 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
                             attributes["reported_cycle_stages"] = row["stages"]
         if previews:
             attributes["cycle_previews"] = previews
+        if estimates:
+            attributes["cycle_estimates"] = estimates
         return attributes
 
     @property

@@ -294,11 +294,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Panel",
+        "title": "HolaBrain settings",
         "menu_options": {
           "panel": "Panel",
           "scan": "Scan for appliances",
-          "add_appliance": "Add an appliance"
+          "add_appliance": "Add an appliance",
+          "tariffs": "Water and electricity tariffs"
         }
       },
       "panel": {
@@ -320,6 +321,14 @@
           "bssid": "Router MAC address (BSSID) — optional",
           "wifi_password": "Wi-Fi password — optional"
         }
+      },
+      "tariffs": {
+        "title": "Water and electricity tariffs",
+        "description": "Enter the prices for this account in your Home Assistant currency. Clear a field to stop calculating that cost.",
+        "data": {
+          "electricity_price_per_kwh": "Electricity per kWh",
+          "water_price_per_m3": "Water per m³"
+        }
       }
     },
     "abort": {
@@ -337,7 +346,8 @@
       "serial_unknown": "The cloud does not know this serial number. Check it against the label.",
       "not_claimable": "The cloud will not hand this appliance over. That is expected unless the mobile app has just joined it to Wi-Fi — add it in the app instead. Do not press its pairing button: that clears its Wi-Fi settings.",
       "cannot_connect": "Failed to reach the HolaBrain cloud.",
-      "not_claimable_try_wifi": "The cloud will not hand this appliance over. That is expected unless the mobile app has just joined it to Wi-Fi — add it in the app instead. Do not press its pairing button: that clears its Wi-Fi settings."
+      "not_claimable_try_wifi": "The cloud will not hand this appliance over. That is expected unless the mobile app has just joined it to Wi-Fi — add it in the app instead. Do not press its pairing button: that clears its Wi-Fi settings.",
+      "invalid_tariff": "Enter a finite price of zero or more."
     }
   },
   "entity": {

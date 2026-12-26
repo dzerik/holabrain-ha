@@ -294,11 +294,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Panel",
+        "title": "HolaBrain sozlamalari",
         "menu_options": {
           "panel": "Panel",
           "scan": "Qurilmalarni qidirish",
-          "add_appliance": "Qurilma qo‘shish"
+          "add_appliance": "Qurilma qo‘shish",
+          "tariffs": "Suv va elektr energiyasi tariflari"
         }
       },
       "panel": {
@@ -320,6 +321,14 @@
           "bssid": "Router MAC manzili (BSSID) — ixtiyoriy",
           "wifi_password": "Wi-Fi paroli — ixtiyoriy"
         }
+      },
+      "tariffs": {
+        "title": "Suv va elektr energiyasi tariflari",
+        "description": "Ushbu hisob uchun tariflarni Home Assistant valyutasida kiriting. Tarif bo‘yicha hisoblashni to‘xtatish uchun tegishli maydonni bo‘shating.",
+        "data": {
+          "electricity_price_per_kwh": "1 kVt·soat elektr energiyasi narxi",
+          "water_price_per_m3": "1 m³ suv narxi"
+        }
       }
     },
     "abort": {
@@ -337,7 +346,8 @@
       "serial_unknown": "Bulut bunday seriya raqamini bilmaydi. Yorliq bilan solishtiring.",
       "not_claimable": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi.",
       "cannot_connect": "HolaBrain buluti bilan bog‘lanib bo‘lmadi.",
-      "not_claimable_try_wifi": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi."
+      "not_claimable_try_wifi": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi.",
+      "invalid_tariff": "Noldan kam bo‘lmagan narxni kiriting."
     }
   },
   "entity": {

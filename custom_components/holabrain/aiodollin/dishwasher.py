@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from .dto.capability import CapabilityProfile
+from .estimates import programme_estimate
 
 _ALIASES = {"normal": "universal", "glass": "delicate", "hygiene72": "hygiene"}
 
@@ -69,14 +70,14 @@ def _positive_number(raw: object, limit: int) -> int | None:
     return None
 
 
-def cycle_previews(
+def _cycle_tables(
     config: Mapping[str, object], auto_door: str | None,
-) -> dict[str, dict[str, dict[str, object]]]:
-    """Project the matching E1 door table into estimates, never into write capabilities."""
+) -> tuple[dict, dict, dict]:
+    """Keep resource and duration estimates on the very same door profile."""
     # The switch reports 1/2, but the cloud's openType uses 1/0.
     door = {"1": "1", "2": "0"}.get(auto_door, str(config.get("openType")))
     if door not in ("1", "0"):
-        return {}
+        return {}, {}, {}
     key = "autoOpenDoor" if door == "1" else "autoOpenDoorClose"
 
     def table(name: str) -> dict:
@@ -85,8 +86,50 @@ def cycle_previews(
 
     stages = table(key + "Stage")
     blocked = table("openNotSupportAddFunc" if door == "1" else "closeNotSupportAddFunc")
+    return table(key), stages, blocked
+
+
+def cycle_estimates(
+    config: Mapping[str, object],
+    auto_door: str | None,
+    model: str,
+    programs: Mapping[str, str],
+) -> dict[str, dict[str, dict[str, object]]]:
+    """Look up only the exact E1 variants and never borrow a different door table."""
+    specs, _, blocked = _cycle_tables(config, auto_door)
+    if not specs and (config.get("autoOpenDoor") or config.get("autoOpenDoorClose")):
+        return {}
+    if not specs:
+        # Cooperative mode may not have a bound profile. Manuals cover base cycles only.
+        specs = {name: {"default": {}} for name in programs}
     result: dict[str, dict[str, dict[str, object]]] = {}
-    for raw, variants in table(key).items():
+    for raw, variants in specs.items():
+        if not isinstance(raw, str) or not isinstance(variants, dict):
+            continue
+        name = programme_name(raw)
+        if name not in programs:
+            continue
+        for variant, spec in variants.items():
+            if not isinstance(spec, dict) or variant == "none":
+                continue
+            if isinstance(blocked.get(raw), list) and variant in blocked[raw]:
+                continue
+            extra = "none" if variant == "default" else variant
+            estimate = programme_estimate(
+                "0xE1", model, name, programs[name], extra=extra, spec=spec
+            )
+            if estimate:
+                result.setdefault(name, {})[extra] = estimate
+    return result
+
+
+def cycle_previews(
+    config: Mapping[str, object], auto_door: str | None,
+) -> dict[str, dict[str, dict[str, object]]]:
+    """Project the matching E1 door table into estimates, never into write capabilities."""
+    specs, stages, blocked = _cycle_tables(config, auto_door)
+    result: dict[str, dict[str, dict[str, object]]] = {}
+    for raw, variants in specs.items():
         if not isinstance(raw, str) or not isinstance(variants, dict):
             continue
         for extra in ("default", "power_wash", "extra_drying", "turbo_speed", "half_load"):

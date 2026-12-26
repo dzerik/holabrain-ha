@@ -29,12 +29,12 @@ in diagnostics or tests. Keep all versions local. Verify each step in isolation.
 
 ## 0.34 · Estimate costs
 
-- [ ] Test recognised models, ranges, unsupported extras, missing measurements,
+- [x] Test recognised models, ranges, unsupported extras, missing measurements,
   a free tariff, and both units. For example, 10 L at 40 per m³ costs 0.40.
-- [ ] Implement verified programme data in `aiodollin/estimates.py`,
+- [x] Implement verified programme data in `aiodollin/estimates.py`,
   tariff options in `config_flow.py`, and cost calculation in `estimates.py`.
   Render estimates next to the selected programme with units and provenance.
-- [ ] Run `pytest --no-cov -k 'estimate or config_flow or panel'` and browser
+- [x] Run `pytest --no-cov -k 'estimate or config_flow or panel'` and browser
   checks. Commit the paired 0.34.0 bump.
 
 ## 0.35 · Consumption history

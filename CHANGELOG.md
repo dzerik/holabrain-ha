@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Preview programme water and electricity use where a matching profile or
+  manual provides it. Optional account tariffs estimate running cost in the
+  Home Assistant currency.
 - Set or cancel the appliance timer on supported dishwashers. Set a delay
   in hours or pick a finish deadline based on the selected cycle.
 - A per-appliance command sensor distinguishes a cloud receipt from a matching
