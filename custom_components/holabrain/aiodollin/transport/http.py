@@ -174,9 +174,8 @@ class HttpTransport:
 
     async def _send(self, path: str, body: str, headers: dict[str, str]) -> dict[str, Any]:
         url = self._base + path
-        # Every message about this request names the appliance-free form of the path: the
-        # device endpoints carry the appliance id as their last segment, and these strings
-        # end up in log files that are attached to public issues.
+        # The admin trace uses a redacted path. Ordinary debug logs only need
+        # the random exchange ID, status and elapsed time.
         safe = redact_path(path)
         resource = trace_resource(path)
         if resource is not None:
@@ -193,8 +192,9 @@ class HttpTransport:
             request_data = json.loads(body)
             if isinstance(request_data, dict) and isinstance(request_data.get("model"), str):
                 model = request_data["model"]
+        exchange = uuid.uuid4().hex
         context = {
-            "exchange_id": uuid.uuid4().hex, "path": safe,
+            "exchange_id": exchange, "path": safe,
             "resource_id": resource, "model": model,
         }
         started = time.monotonic()
@@ -210,8 +210,9 @@ class HttpTransport:
             emit_trace(self._trace_sink, TraceEvent(
                 datetime.now(UTC), "http", "error", "in", **context, elapsed_ms=_ms(started),
             ))
-            _LOGGER.debug("%s failed after %.0f ms: %s", safe, _ms(started), err)
-            raise NetworkError(f"request to {safe} failed: {err}") from err
+            reason = type(err).__name__
+            _LOGGER.debug("Exchange %s failed after %.0f ms (%s)", exchange, _ms(started), reason)
+            raise NetworkError(f"HTTP exchange {exchange} failed ({reason})") from err
 
         business_code = None
         if self._trace_sink is not None:
@@ -228,7 +229,7 @@ class HttpTransport:
             business_code=business_code, elapsed_ms=_ms(started),
         ))
         _LOGGER.debug(
-            "%s -> HTTP %s in %.0f ms", safe, response.status_code, _ms(started)
+            "Exchange %s returned HTTP %s in %.0f ms", exchange, response.status_code, _ms(started)
         )
         if response.status_code in (401, 403):
             raise AuthError(f"{safe} returned HTTP {response.status_code}")
@@ -243,11 +244,9 @@ class HttpTransport:
             raise ApiError(f"{safe} returned unexpected payload type {type(data).__name__}")
 
         code = data.get("code")
-        if code not in (0, None):
-            # The business code is what decides whether this becomes an auth failure, a
-            # throttle or a plain error, and an unmapped one is the single most useful thing
-            # a report can carry — the cloud's own text names the symptom, never the number.
-            _LOGGER.debug("%s answered business code %s: %s", safe, code, data.get("msg"))
+        # Server text can echo private data. Only record numeric error codes.
+        if type(code) is int and code != 0:
+            _LOGGER.debug("Exchange %s returned business code %d", exchange, code)
         if code is None and not response.is_success:
             # Some gateway errors answer with a JSON body that carries no business code at
             # all. Without this check they would fall into the permissive branch below and

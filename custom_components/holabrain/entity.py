@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.exceptions import ServiceValidationError
@@ -23,31 +24,41 @@ def _fallback_name(device: Device) -> str:
     return device.model or "HolaBrain appliance"
 
 
-class _EntityGateContext:
-    """Answers a condition's questions about one entity's device.
+class DeviceGateContext:
+    """Resolve real and virtual fields for both entity and diagnostic writes."""
 
-    Status keys come from the snapshot, ``@state`` from the category's state machine (the
-    coordinator resolves it once per snapshot rather than once per entity), and
-    ``@staged:`` from the composer draft — a value the user has chosen but not submitted.
-    """
-
-    __slots__ = ("_entity",)
-
-    def __init__(self, entity: HolabrainEntity) -> None:
-        self._entity = entity
+    def __init__(
+        self,
+        coordinator: HolabrainCoordinator,
+        code: str,
+        program_allows: Callable[[str, str | None], bool] | None = None,
+    ) -> None:
+        self.coordinator = coordinator
+        self.code = code
+        self._allows = program_allows
 
     def value(self, key: str) -> str | None:
-        entity = self._entity
         if key == KEY_STATE:
-            return entity.coordinator.machine_state(entity._thing_code)
+            return self.coordinator.machine_state(self.code)
         if key.startswith(KEY_STAGED):
-            raw = entity.coordinator.draft(entity._thing_code).get(key[len(KEY_STAGED) :])
+            raw = self.coordinator.draft(self.code).get(key[len(KEY_STAGED) :])
         else:
-            raw = entity._value(key)
+            state = (self.coordinator.data or {}).get(self.code)
+            raw = state.get(key) if state is not None else None
         return None if raw is None else str(raw)
 
     def program_allows(self, flag: str, exclusion_param: str | None) -> bool:
-        return self._entity._program_allows(flag, exclusion_param)
+        return self._allows is None or self._allows(flag, exclusion_param)
+
+    def check_writable(self, gates: Gates = NO_GATES) -> None:
+        """Check the ordered category guard before control-specific blocks."""
+        category = get_category(self.coordinator.devices[self.code].device_type)
+        guard = category.guard if category is not None else ()
+        for block in (*guard, *gates.blocks):
+            if block.reason not in gates.exempt and holds_or(block.when, self, default=False):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key=block.reason
+                )
 
 
 class HolabrainEntity(CoordinatorEntity[HolabrainCoordinator]):
@@ -104,8 +115,8 @@ class HolabrainEntity(CoordinatorEntity[HolabrainCoordinator]):
 
     # -- state gates -------------------------------------------------------------------
     @property
-    def _gate_context(self) -> _EntityGateContext:
-        return _EntityGateContext(self)
+    def _gate_context(self) -> DeviceGateContext:
+        return DeviceGateContext(self.coordinator, self._thing_code, self._program_allows)
 
     @property
     def _is_meaningful(self) -> bool:
@@ -125,28 +136,8 @@ class HolabrainEntity(CoordinatorEntity[HolabrainCoordinator]):
         return True
 
     def _check_writable(self) -> None:
-        """Refuse a write the appliance is currently guaranteed to reject.
-
-        The category's guard runs first and in order — the vendor plugins have exactly one
-        such component per appliance, and its order is what decides which reason the user
-        is told. A control opts out of individual reasons through ``Gates.exempt``: the
-        power control must stay usable precisely when the appliance is off or faulted.
-
-        Refusing is deliberate rather than marking the entity unavailable: Home Assistant
-        drops unavailable entities from a service call's targets, so an automation would be
-        told it succeeded while nothing happened.
-        """
-        category = get_category(self.coordinator.devices[self._thing_code].device_type)
-        guard = category.guard if category is not None else ()
-        context = self._gate_context
-        for block in (*guard, *self._gates.blocks):
-            if block.reason in self._gates.exempt:
-                continue
-            # Unknown never refuses: an incomplete frame is not evidence of a problem.
-            if holds_or(block.when, context, default=False):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN, translation_key=block.reason
-                )
+        """Refuse invalid operations explicitly so automations see the reason."""
+        self._gate_context.check_writable(self._gates)
 
     async def _async_send(self, instruction: dict[str, str]) -> None:
         await self.coordinator.async_send_instruction(self._thing_code, instruction)

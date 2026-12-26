@@ -141,3 +141,25 @@ async def test_pending_consumption_on_push_respects_current_mode(
         assert hass.states.get(energy).state == "unknown"
         await config_entry.runtime_data.coordinator.async_refresh_now()
     assert hass.states.get(energy).state == "16.91"
+
+
+async def test_poll_retains_reports_and_catalog_until_deliberate_refresh(
+    hass, setup_integration, config_entry, cloud, entity_id_of
+):
+    """Ordinary status polls do not discard cached reports or fan out cloud requests."""
+    hass.config_entries.async_update_entry(config_entry, options={
+        **config_entry.options, CONF_MODE: MODE_EXCLUSIVE,
+        "electricity_price_per_kwh": 4.5, "water_price_per_m3": 50,
+    })
+    cloud.set_consumption(DISHWASHER_CODE, "month", energy=5, water=20)
+    assert await setup_integration()
+    coordinator = config_entry.runtime_data.coordinator
+    initial = coordinator.consumption(DISHWASHER_CODE, "month")
+    catalog = coordinator.catalog
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.consumption(DISHWASHER_CODE, "month") is initial
+    assert coordinator.catalog is catalog
+    for metric, expected in (("energy", 22.5), ("water", 1.0)):
+        sensor = entity_id_of("sensor", f"{DISHWASHER_CODE}_{metric}_month")
+        assert hass.states.get(sensor).attributes["period_cost"] == expected

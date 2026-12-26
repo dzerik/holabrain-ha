@@ -1,3 +1,26 @@
+schedule_dishwasher:
+  target:
+    entity:
+      integration: holabrain
+      domain: select
+  fields:
+    delay_hours:
+      selector:
+        number:
+          min: 1
+          max: 24
+          step: 1
+          mode: box
+    finish_by:
+      selector:
+        datetime:
+
+cancel_dishwasher_schedule:
+  target:
+    entity:
+      integration: holabrain
+      domain: select
+
 refresh_capabilities:
   fields:
     config_entry_id:
@@ -105,6 +128,10 @@ debug_info:
       selector:
         config_entry:
           integration: holabrain
+    include_catalog:
+      default: false
+      selector:
+        boolean:
     after:
       default: 0
       selector:
@@ -157,6 +184,37 @@ mqtt_subscription_probe:
         config_entry:
           integration: holabrain
 
+debug_request:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: holabrain
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: holabrain
+    action:
+      required: true
+      selector:
+        select:
+          options:
+            - schema
+            - query
+            - wash_config
+            - ota
+            - set
+            - start
+    parameters:
+      selector:
+        object:
+    confirm:
+      default: false
+      selector:
+        boolean:
+
 mqtt_publish:
   fields:
     config_entry_id:
@@ -192,3 +250,35 @@ mqtt_publish:
       default: false
       selector:
         boolean:
+
+import_consumption_history:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: holabrain
+
+record_maintenance:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: holabrain
+    action:
+      required: true
+      selector:
+        select:
+          options:
+            - cleaned
+            - salt
+            - rinse_aid
+            - reminder
+    cycles:
+      selector:
+        number:
+          min: 0
+          max: 999
+          mode: box
+          step: 1

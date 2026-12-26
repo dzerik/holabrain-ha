@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HolabrainConfigEntry
+from .activity import CYCLE_SPECS
 from .aiodollin import DeviceState
+from .command_tracking import STATES as COMMAND_STATES
 from .consumption import build_consumption_entities
 from .entity import HolabrainEntity
 from .generic import build_generic_entities, build_unmapped_entities
 from .helpers import async_add_with_discovery, build_entities
+from .maintenance import build_maintenance_entities
 from .registry import (
     TRANSFORM_OVEN_STATUS,
     TRANSFORM_REMAIN_MINUTES,
     TRANSFORM_SECONDS_MINUTES,
     SensorSpec,
+    get_category,
 )
 
 # The coordinator owns every read, and writes are single instructions the cloud
@@ -39,11 +44,56 @@ async def async_setup_entry(
         async_add_entities,
         lambda seen: (
             build_entities(coordinator, "sensors", HolabrainSensor, seen)
+            + [
+                HolabrainCommandStatus(coordinator, code, "command_status")
+                for code, device in coordinator.devices.items()
+                if code not in seen and get_category(device.device_type)
+            ]
+            + [
+                HolabrainObservedCycles(coordinator, code, "observed_cycles")
+                for code, device in coordinator.devices.items()
+                if code not in seen and (spec := get_category(device.device_type))
+                and spec.category in CYCLE_SPECS
+            ]
             + build_consumption_entities(coordinator, seen)
+            + build_maintenance_entities(coordinator, seen)
             + build_generic_entities(coordinator, seen)
             + build_unmapped_entities(coordinator, seen)
         ),
     )
+
+
+class HolabrainObservedCycles(HolabrainEntity, SensorEntity):
+    """Count completions actually observed by this integration."""
+
+    _attr_translation_key = "observed_cycles"
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _unrecorded_attributes: ClassVar[frozenset[str]] = frozenset({"cycles"})
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.activity.completed(self._thing_code)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"cycles": self.coordinator.activity.cycles(self._thing_code)}
+
+
+class HolabrainCommandStatus(HolabrainEntity, SensorEntity):
+    """Expose the outcome of the latest control on any modelled appliance."""
+
+    _attr_translation_key = "command_status"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options: ClassVar[list[str]] = list(COMMAND_STATES)
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.commands.status(self._thing_code)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        return self.coordinator.commands.attributes(self._thing_code)
 
 
 def _to_int(value: Any) -> int | None:

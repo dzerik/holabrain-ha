@@ -55,6 +55,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .activity import Activity, activity_store
 from .aiodollin import (
     AuthError,
     CapabilityProfile,
@@ -76,6 +77,7 @@ from .aiodollin.trace import TraceEvent
 from .aiodollin.transport.mqtt import MqttClient, MqttFrame
 from .aiodollin.transport.sse import SseUpdate
 from .aiodollin.transport.ssl import build_client_ssl_context
+from .command_tracking import CommandTracker
 from .conditions import resolve_state
 from .const import (
     CONF_MODE,
@@ -251,8 +253,12 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.devices: dict[str, Device] = {}
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
+        self.wash_configs: dict[str, dict[str, Any]] = {}
+        self.strainers: dict[str, dict[str, int]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
+        self.activity = Activity(hass, entry.entry_id)
+        self.commands = CommandTracker(hass, self.async_update_listeners, self._verify_command)
         self._published: dict[str, _OrderedState] = {}
         self._exclusive_tasks: set[asyncio.Task[Any]] = set()
         self._sse_generation: object | None = None
@@ -284,6 +290,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         # profile reloads the entry, and a fetch done during the discarded setup would be
         # lost with the coordinator that made it.
         self._consumption_pending = True
+        self._last_report_fetch: datetime | None = None
 
     @property
     def client(self) -> DollinClient:
@@ -436,6 +443,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         except DollinError as err:
             raise ConfigEntryNotReady(str(err)) from err
         self.devices = {d.thing_code: d for d in devices}
+        await self.activity.async_load(set(self.devices))
         # The inventory just read is authoritative, so anything left in the registry from a
         # previous run — an appliance unbound while Home Assistant was down — is stale.
         self._async_prune_registry()
@@ -474,6 +482,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             _LOGGER.info("%s appliance(s) are no longer bound to the account", len(removed))
             self._async_forget_devices(removed)
         if added:
+            self._consumption_pending = True
             await self._async_load_capabilities()
             _LOGGER.info("discovered %s new appliance(s) on the account", len(added))
         self._async_report_unsupported()
@@ -501,6 +510,26 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     def consumption(self, thing_code: str, period: str) -> ConsumptionReport | None:
         """The last consumption report fetched for a device, if any."""
         return self._consumption.get((thing_code, period))
+
+    async def async_read_wash_config(self, device: Device) -> dict[str, Any]:
+        """Share a successful diagnostic read with the programme selector for this device."""
+        config = await self._client.devices.async_get_wash_config(device)
+        if not self._closed and self.devices.get(device.thing_code) == device:
+            self.wash_configs[device.thing_code] = config
+            self.async_update_listeners()
+        return config
+
+    async def _async_load_wash_config(self, device: Device) -> None:
+        """One best-effort attempt per binding. Diagnostics can explicitly retry."""
+        try:
+            await self.async_read_wash_config(device)
+        except asyncio.CancelledError:
+            if not self.wash_configs.get(device.thing_code):
+                self.wash_configs.pop(device.thing_code, None)
+            raise
+        except Exception as err:
+            # The background task must never interfere with status, controls or setup.
+            _LOGGER.debug("Dishwasher cycle estimates unavailable: %s", type(err).__name__)
 
     def _start_exclusive_task[T](self, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
         """Keep automatic account work cancellable, including retries inside the client."""
@@ -561,13 +590,15 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         else:
             self._start_exclusive_task(self.async_fetch_consumption())
 
-    async def async_fetch_consumption(self) -> None:
+    async def async_fetch_consumption(self, *, explicit: bool = False) -> None:
         """Refresh the consumption reports for every metering appliance.
 
         Failure is swallowed on purpose. These figures are a nicety measured in calendar
         days: losing a race for the account session here must not surface as an error, and
         the next attempt will pick the numbers up unchanged.
         """
+        self._consumption_pending = False
+        self._last_report_fetch = dt_util.utcnow()
         if not self._catalog.types:
             try:
                 self._catalog = await self._client.catalog.async_tree()
@@ -580,7 +611,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 # Names change what an unsupported appliance is called, so re-issue.
                 self._unsupported = set()
                 self._async_report_unsupported()
-        for thing_code, device in self.devices.items():
+        for thing_code, device in list(self.devices.items()):
             category = get_category(device.device_type)
             if category is None or category.category not in METERED_CATEGORIES:
                 continue
@@ -591,8 +622,24 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 # raises is a traceback in the log about figures nobody is waiting for.
                 except Exception as err:
                     _LOGGER.debug("consumption (%s) unavailable: %s", period, err)
-                    return
+                    if isinstance(err, (AuthError, RateLimitError, SessionTakeoverError)):
+                        self.async_update_listeners()
+                        return
+                    continue
+                if thing_code not in self.devices or self._closed:
+                    break
                 self._consumption[(thing_code, period)] = report
+            if (category.category == "dishwasher" and thing_code in self.devices
+                    and not self._closed and (explicit or self.mode == MODE_EXCLUSIVE)):
+                try:
+                    details = await self._client.devices.async_get_strainer(thing_code)
+                except (AuthError, RateLimitError, SessionTakeoverError):
+                    break
+                except Exception as err:
+                    _LOGGER.debug("Filter details unavailable: %s", type(err).__name__)
+                else:
+                    if not self._closed and thing_code in self.devices:
+                        self.strainers[thing_code] = details
         self.async_update_listeners()
 
     @property
@@ -628,7 +675,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         self._explicit_refresh = True
         await self.async_request_refresh()
-        await self.async_fetch_consumption()
+        await self.async_fetch_consumption(explicit=True)
 
     async def async_refresh_token(self) -> None:
         """Sign in again with the stored credentials, whatever the current session says.
@@ -697,16 +744,14 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             # would leave every entity unknown with no way to find out why.
             if not setup and self.mode == MODE_COOPERATIVE:
                 return dict(self.data)
+            # Keep reports current even if no end-of-cycle push arrives.
+            if not setup and self._last_report_fetch and (
+                dt_util.utcnow() - self._last_report_fetch >= timedelta(hours=6)
+            ):
+                self._consumption_pending = True
+                self._async_fetch_consumption_once()
             if self._push_is_healthy() and not self._snapshot_due:
                 return dict(self.data)
-        self._consumption: dict[tuple[str, str], ConsumptionReport] = {}
-        # What the ecosystem calls each appliance type. Only ever used to describe an
-        # appliance to a human, so an empty catalogue degrades to the raw type code.
-        self._catalog = DeviceCatalog()
-        # Tied to the first successful poll rather than to setup: widening the capability
-        # profile reloads the entry, and a fetch done during the discarded setup would be
-        # lost with the coordinator that made it.
-        self._consumption_pending = True
         # One snapshot settles every pending trigger; clear it before the request so a
         # failure does not leave the flag latched into a poll on every tick.
         self._snapshot_due = False
@@ -756,7 +801,13 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             )
         else:
             self._failed_polls = 0
-            self._async_fetch_consumption_once(setup=setup)
+            if not explicit or setup:
+                self._async_fetch_consumption_once(setup=setup)
+            if self.mode == MODE_EXCLUSIVE and not self._closed:
+                for code, device in self.devices.items():
+                    if device.device_type == "0xE1" and code not in self.wash_configs:
+                        self.wash_configs[code] = {}
+                        self._start_exclusive_task(self._async_load_wash_config(device))
         for code, result in polled.items():
             self._published[code] = result
             result.record_sources(self.freshness)
@@ -772,6 +823,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         await self._async_maybe_extend_token(explicit)
         errors = 0
         for thing_code in tuple(self.devices):
+            started = dt_util.utcnow()
             try:
                 state = await self._client.devices.async_get_state(thing_code)
             except SessionTakeoverError as err:
@@ -812,6 +864,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     continue
                 received_at = dt_util.utcnow()
                 online = parse_online(state.attributes.get("online"))
+                if online is not False and state.online:
+                    self.commands.observe(thing_code, state.attributes, "http", started)
+                    prior = self._published.get(thing_code)
+                    if prior is None or all(t <= started for t in prior.field_times.values()):
+                        self._observe_activity(thing_code, state.attributes, received_at)
                 source = "http_default" if online is None else "http"
                 polled[thing_code] = _OrderedState(state, received_at, source, received_at)
                 self.freshness.record_poll(thing_code, received_at, online)
@@ -896,7 +953,13 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         registry = dr.async_get(self.hass)
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
+            self.wash_configs.pop(thing_code, None)
+            self.strainers.pop(thing_code, None)
             self.freshness.forget(thing_code)
+            self.commands.forget(thing_code)
+            self.activity.forget(thing_code)
+            for period in (PERIOD_MONTH, PERIOD_YEAR):
+                self._consumption.pop((thing_code, period), None)
             self._published.pop(thing_code, None)
             self._connection_receipts.pop(thing_code, None)
             if handoff := self.push_certificate.handoff:
@@ -911,11 +974,48 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             )
             self.drafts.pop(thing_code, None)
 
+    @callback
+    def _verify_command(self) -> None:
+        if not self._closed and self.mode == MODE_EXCLUSIVE:
+            self._snapshot_due = True
+            self.hass.async_create_task(self.async_request_refresh())
+
+    async def async_schedule_dishwasher(
+        self, thing_code: str, instruction: dict[str, str | int]
+    ) -> None:
+        """A reservation never starts the appliance locally."""
+        await self._send_tracked(
+            thing_code, instruction,
+            self._client.devices.async_schedule_dishwasher(thing_code, instruction),
+        )
+
+    async def _send_tracked(
+        self, thing_code: str, instruction: dict[str, Any], send: Coroutine[Any, Any, Any]
+    ) -> bool:
+        device = self.devices.get(thing_code)
+        ticket = self.commands.begin(thing_code, device.device_type if device else "", instruction)
+        try:
+            await send
+        except (Exception, asyncio.CancelledError):
+            self.commands.fail(thing_code, ticket)
+            raise
+        return self.commands.accept(thing_code, ticket)
+
     async def async_send_instruction(
         self, thing_code: str, instruction: dict[str, Any]
     ) -> None:
         """Send a control instruction and optimistically reflect it locally."""
-        await self._client.devices.async_send_instruction(thing_code, instruction)
+        if not await self._send_tracked(
+            thing_code, instruction,
+            self._client.devices.async_send_instruction(thing_code, instruction),
+        ):
+            return
+        if (
+            instruction.get("power") == "4"
+            and (device := self.devices.get(thing_code))
+            and device.device_type == "0xE1"
+        ):
+            return
         # Structured payloads (e.g. a cook programme's step list) are not status attributes.
         if thing_code in self.devices and all(isinstance(v, str) for v in instruction.values()):
             attributes, online = push_fields(instruction)
@@ -1220,7 +1320,9 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             self.freshness.record_push(
                 code, receipt, status=status, online=online
             )
-            self._apply_delta(code, receipt.received_at, fields, online, "mqtt")
+            self._apply_delta(
+                code, receipt.received_at, fields, online, "mqtt", retained=receipt.retain
+            )
 
     def _decode_push(
         self, frame: MqttFrame
@@ -1258,6 +1360,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                     "mqtt",
                     latest_source=frame.latest_source,
                     fill_missing=frame.fill_missing,
+                    retained=frame.receipt.retain,
                 )
 
     def _record_connection_receipt(
@@ -1279,6 +1382,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         *,
         latest_source: bool = True,
         fill_missing: bool = False,
+        retained: bool = False,
     ) -> None:
         if fields or online is not None:
             for polled in self._active_polls.values():
@@ -1295,6 +1399,15 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 )
                 published.record_sources(self.freshness)
                 updated = published.state
+                if (
+                    source != "optimistic" and not retained and latest_source
+                    and not fill_missing and updated.online
+                ):
+                    accepted = {
+                        k: v for k, v in fields.items() if published.field_times.get(k) == at
+                    }
+                    self.commands.observe(thing_code, accepted, source, at)
+                    self._observe_activity(thing_code, accepted, at)
                 if updated is not before:
                     if source in ("mqtt", "sse"):
                         self._absorb_status_fields({thing_code: updated})
@@ -1310,6 +1423,11 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                         self._note_snapshot_trigger(thing_code, before, updated)
         if source == "mqtt" and thing_code in self._published:
             self._async_fetch_consumption_once()
+
+    def _observe_activity(self, code: str, fields: dict[str, Any], at: datetime) -> None:
+        device = self.devices.get(code)
+        if device and (spec := get_category(device.device_type)):
+            self.activity.observe(code, spec.category, fields, at)
 
     def _note_snapshot_trigger(
         self, thing_code: str, before: DeviceState, after: DeviceState
@@ -1337,6 +1455,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
     async def async_shutdown(self) -> None:
         """Invalidate callbacks and join renewal before removing active credentials."""
         self._closed = True
+        self.commands.close()
         if self._debug_binding is not None:
             await self._debug_binding.async_close()
         cancelled = self._cancel_exclusive_tasks()
@@ -1350,6 +1469,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             await asyncio.shield(self._publish_waiter)
         if cancelled:
             await asyncio.gather(*cancelled, return_exceptions=True)
+        await self.activity.async_flush()
         await super().async_shutdown()
 
 
@@ -1378,6 +1498,7 @@ async def async_cleanup_entry_storage(hass: HomeAssistant, entry_id: str) -> Non
         hass, CAPABILITY_STORAGE_VERSION, f"{CAPABILITY_STORAGE_KEY}_{entry_id}"
     )
     await store.async_remove()
+    await activity_store(hass, entry_id).async_remove()
     paths = (*cert_file_paths(hass, entry_id), *cert_file_paths(hass, entry_id, True))
     await hass.async_add_executor_job(_remove_files, paths)
 

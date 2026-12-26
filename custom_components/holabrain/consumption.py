@@ -13,6 +13,9 @@ the buckets are calendar days.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -22,10 +25,12 @@ from homeassistant.const import UnitOfEnergy, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .aiodollin.api.statistics import PERIOD_MONTH, PERIOD_YEAR
+from .aiodollin.api.statistics import PERIOD_MONTH, PERIOD_YEAR, ConsumptionPoint, ConsumptionReport
 from .coordinator import HolabrainCoordinator
 from .entity import HolabrainEntity
+from .estimates import calculate_cost
 from .registry import METERED_CATEGORIES, get_category
 
 
@@ -46,19 +51,74 @@ def build_consumption_entities(
     return entities
 
 
+@dataclass(frozen=True)
+class ConsumptionMetric:
+    """Keep resource names, cloud units and missing values consistent across exports."""
+
+    key: str
+    unit: str
+    reading: Callable[[ConsumptionPoint], float | None]
+
+    def series(self, report: ConsumptionReport) -> list[tuple[str, float]]:
+        return [
+            (point.date, value)
+            for point in report.points
+            if (value := self.reading(point)) is not None
+        ]
+
+
+ENERGY = ConsumptionMetric("energy", UnitOfEnergy.KILO_WATT_HOUR, lambda point: point.energy_kwh)
+WATER = ConsumptionMetric("water", UnitOfVolume.LITERS, lambda point: point.water_litres)
+
+
 class _ConsumptionSensor(HolabrainEntity, SensorEntity):
     """Shared plumbing for a consumption total over one reporting window."""
 
     # TOTAL rather than TOTAL_INCREASING: these reset when the calendar rolls over, and
     # TOTAL_INCREASING would read each reset as a meter replacement and spike the graph.
     _attr_state_class = SensorStateClass.TOTAL
+    _unrecorded_attributes = frozenset({
+        "history", "history_period", "history_unit", "history_costs", "history_as_of",
+        "period_cost", "currency",
+    })
+    metric: ConsumptionMetric
 
     def __init__(
         self, coordinator: HolabrainCoordinator, thing_code: str, period: str
     ) -> None:
-        super().__init__(coordinator, thing_code, "@consumption", uid=f"{self.KIND}_{period}")
+        key = f"{self.metric.key}_{period}"
+        super().__init__(coordinator, thing_code, "@consumption", uid=key)
         self._period = period
-        self._attr_translation_key = f"{self.KIND}_{period}"
+        self._attr_translation_key = key
+        self._attr_native_unit_of_measurement = self.metric.unit
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        """Expose the cloud's own series, independent of HA display-unit conversions."""
+        report = self.coordinator.consumption(self._thing_code, self._period)
+        series = self.metric.series(report) if report else []
+        if report and report.requested_at:
+            # ISO year-month keys compare before any day in that same month.
+            latest = dt_util.as_local(report.requested_at).date().isoformat()
+            series = [(key, value) for key, value in series if key <= latest]
+        def cost(value: float | None) -> float | None:
+            quantity = {"energy_kwh": value} if self.metric is ENERGY else {"water_l": value}
+            costs = calculate_cost(self.coordinator.config_entry.options, **quantity)
+            return costs.get(f"{self.metric.key}_cost")
+
+        result: dict[str, object] = {
+            "history_period": "day" if self._period == PERIOD_MONTH else "month",
+            "history_unit": self.metric.unit,
+            "history": [{"date": key, "value": value} for key, value in series],
+            "currency": self.hass.config.currency,
+        }
+        if report and report.requested_at:
+            result["history_as_of"] = latest
+        if (total := cost(self.native_value)) is not None:
+            result["period_cost"] = total
+        if prices := {k: c for k, v in series if (c := cost(v)) is not None}:
+            result["history_costs"] = prices
+        return result
 
     @property
     def available(self) -> bool:
@@ -70,9 +130,8 @@ class _ConsumptionSensor(HolabrainEntity, SensorEntity):
 class HolabrainEnergySensor(_ConsumptionSensor):
     """Electricity used over the reporting window."""
 
-    KIND = "energy"
+    metric = ENERGY
     _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
 
     @property
     def native_value(self) -> float | None:
@@ -83,9 +142,8 @@ class HolabrainEnergySensor(_ConsumptionSensor):
 class HolabrainWaterSensor(_ConsumptionSensor):
     """Water used over the reporting window."""
 
-    KIND = "water"
+    metric = WATER
     _attr_device_class = SensorDeviceClass.WATER
-    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
 
     @property
     def native_value(self) -> float | None:

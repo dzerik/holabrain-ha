@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.holabrain.const import DEFAULT_SCAN_INTERVAL
-from tests.conftest import DISHWASHER_CODE, FakeCloud
+from tests.conftest import DISHWASHER_CODE, DISHWASHER_MODEL, FakeCloud
 
 PROGRAM = "select.dishwasher_programme"
 START = "button.dishwasher_start_cycle"
@@ -126,6 +126,44 @@ async def test_selecting_a_programme_does_not_touch_the_appliance(
 
     assert len(cloud.instructions) == before
     assert hass.states.get(PROGRAM).state == "eco"
+
+
+async def test_exclusive_previews_load_once_per_device(hass, setup_integration, cloud):
+    _add_full_dishwasher(cloud)
+    cloud.set_attr(DISHWASHER_CODE, autoDoorOpen="1")
+    data = {"autoOpenDoor": {
+        "eco": {"default": {"time": 208, "temp": 50}},
+        "unlisted": {"default": {"time": 33}},
+    }}
+    cloud.fail_next("wash_config", {"code": 0, "data": {"sn8Config": data}})
+    cloud.fail_next("wash_config", {"code": 500})
+    assert await setup_integration()
+    assert hass.states.get(PROGRAM).attributes["cycle_previews"] == {
+        "eco": {"none": {"minutes": 208, "temperature": 50}}
+    }
+    assert "cycle_previews" not in hass.states.get(FULL_PROGRAM).attributes
+    await _select(hass, FULL_PROGRAM, "rapid")
+    await _poll(hass)
+    assert cloud.calls("wash_config") == 2
+    assert not cloud.instructions
+
+
+async def test_live_stages_are_independent_of_staged_next_cycle(hass, setup_integration, cloud):
+    cloud.capabilities[DISHWASHER_MODEL].append("turbo_speed")
+    cloud.set_attr(DISHWASHER_CODE, autoDoorOpen="1", modeEU="4", addFuncEU="6")
+    data = {
+        "autoOpenDoor": {"eco": {"default": {"time": 208}, "turbo_speed": {"time": 99}}},
+        "autoOpenDoorStage": {
+            "eco": ["main_wash", "rinse", "run_drying"],
+            "eco-turbo_speed": ["main_wash", "rinse"],
+        },
+    }
+    cloud.fail_next("wash_config", {"code": 0, "data": {"sn8Config": data}})
+    assert await setup_integration()
+    await _select(hass, PROGRAM, "rapid")
+    assert hass.states.get(PROGRAM).state == "rapid"
+    assert hass.states.get(PROGRAM).attributes["reported_cycle_stages"] == ["main_wash", "rinse"]
+    assert not cloud.instructions
 
 
 async def test_starting_without_a_programme_is_refused_locally(

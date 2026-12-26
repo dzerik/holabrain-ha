@@ -113,6 +113,15 @@
       },
       "water_year": {
         "default": "mdi:water-outline"
+      },
+      "command_status": {
+        "default": "mdi:message-check-outline"
+      },
+      "observed_cycles": {
+        "default": "mdi:counter"
+      },
+      "maintenance": {
+        "default": "mdi:wrench-clock"
       }
     },
     "switch": {
@@ -149,6 +158,12 @@
     }
   },
   "services": {
+    "schedule_dishwasher": {
+      "service": "mdi:clock-start"
+    },
+    "cancel_dishwasher_schedule": {
+      "service": "mdi:clock-remove-outline"
+    },
     "capture_snapshot": {
       "service": "mdi:camera-outline"
     },
@@ -176,11 +191,20 @@
     "debug_capture": {
       "service": "mdi:record-circle-outline"
     },
+    "debug_request": {
+      "service": "mdi:code-json"
+    },
     "mqtt_publish": {
       "service": "mdi:send"
     },
     "mqtt_subscription_probe": {
       "service": "mdi:connection"
+    },
+    "import_consumption_history": {
+      "service": "mdi:database-import"
+    },
+    "record_maintenance": {
+      "service": "mdi:wrench-clock"
     }
   }
 }

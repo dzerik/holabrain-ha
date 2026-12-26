@@ -137,8 +137,8 @@ matching `device_class`, so they drop straight into Home Assistant's energy and 
 dashboards. The figures come from the cloud's own aggregation, so they are already in real
 units and survive re-pairing the appliance.
 
-Refill counters and the appliance's raw lifetime totals exist as well, as **diagnostic
-entities disabled by default**.
+The refill counters are diagnostic entities disabled by default. Some models only
+report a low-supply warning. See **Maintenance** in the sidebar for the history.
 
 ### Automate
 
@@ -310,7 +310,44 @@ automation:
 
 ## Services
 
-All five actions are available in **Developer tools → Actions** and in automations.
+Actions are available in **Developer tools → Actions** and in automations.
+
+### Appliance timers
+
+On dishwashers advertising `delay`, choose the programme, zone and extra first.
+Close the door and leave the machine powered on in standby. Target the
+programme **select** with one of these actions.
+
+```yaml
+action: holabrain.schedule_dishwasher
+target:
+  entity_id: select.dishwasher_programme
+data:
+  delay_hours: 3
+```
+
+Use either `delay_hours` (1–24) or `finish_by` with a date and time. The deadline
+requires a duration for that combination and rounds the delay down to a whole
+hour. The actual finish time can vary. To cancel an active timer use
+`holabrain.cancel_dishwasher_schedule` with the same target. Check **Last command**
+for a matching device report. Cloud acceptance alone leaves the command pending.
+An unconfirmed command is never repeated automatically.
+
+### Local records and history
+
+Both actions require administrator access and the HA appliance `device_id`.
+
+- `holabrain.record_maintenance` accepts `action` values `cleaned`, `salt`,
+  `rinse_aid` or `reminder`. Only `reminder` takes `cycles` (1–999, or 0 to disable).
+  Local marks leave the appliance and its cloud counters untouched.
+- `holabrain.import_consumption_history` appends complete days from the cached
+  monthly report. It returns counts and statistic IDs for electricity and water.
+  Run it before older dates fall out of the report. It skips days at or before
+  the last import. It cannot fill earlier gaps or revise previous readings.
+  Recorder stores each day in its last complete UTC hour. Hourly charts
+  therefore show a single entry for that day. In Energy, choose either the
+  imported `holabrain:energy_…` and `holabrain:water_…` series or the corresponding
+  live meters. Adding both would count the same usage twice.
 
 ### `holabrain.refresh_capabilities`
 
@@ -391,6 +428,7 @@ data:
 | Option | What it does |
 |---|---|
 | **Panel** | Show or hide the HolaBrain panel in the sidebar. Off by default. |
+| **Tariffs** | Optional account prices per kWh and per m³ of water in HA's currency. Blank clears a price. Zero is a free resource. |
 | **Scan for appliances** | Re-read the account so newly paired appliances appear. Shows the sign-out warning first, then reports what it found. |
 | **Add an appliance** | Search the **local network** for an appliance that is not on the account yet, and claim it. The search itself needs no account and touches nothing. |
 
@@ -413,6 +451,46 @@ copy controls for entity IDs and cloud values. Refresh and exclusive mode are in
 header and the appliance count excludes the cloud connection. Tabs support the keyboard and
 loading, errors and pending commands are shown explicitly. Small transitions respect
 the system's reduced-motion preference.
+
+**Dishwasher.** Programme tiles show the base duration and temperature when
+the appliance supplies them. Choose an extra to see the estimated duration,
+temperature, stages and finish time for that combination. The programme, extra
+and wash zone are staged until you press **Start**. Automatic door opening
+is a separate appliance setting. During a wash the card uses the reported
+countdown. A paused cycle has no projected finish time.
+
+In exclusive mode the integration requests cycle settings once per dishwasher
+after a successful status refresh. In cooperative mode an administrator can
+load them from **Diagnostics → Model profile → Read cycle settings**.
+Estimates are kept in memory until the integration reloads. If the matching
+table is missing, the controls still work without estimates.
+
+**Estimated use** comes from unit-labelled programme data or a matching
+manufacturer table for 760EY171, 760EY172, 760EY173 or 760EY179. Unsupported
+zones and options can leave the estimate blank. Costs use current tariffs
+even for earlier dates. The integration never bills an estimate as actual use.
+
+**Statistics** shows completed days and months from the cloud. Report totals
+can include the current partial period. Programme shares use the last 60
+completed cycles observed by HA for each dishwasher, washer or oven.
+Per-cycle averages use days with both readings and observed completions.
+Missed events or washes crossing midnight can affect that approximation.
+
+**Maintenance** tracks dishwasher filters and washer cleaning. Filter minutes,
+remaining life and condition depend on the E1 cloud report. Use **Refresh**
+to request it explicitly in cooperative mode. Mark a cleaning to establish a
+baseline. The counter falls back to local completions if the device counter
+is missing or resets. A cleaning reminder sets the sensor to `due`, which
+can trigger an automation. A cloud cleaning warning can remain after a local mark.
+Supply history keeps the last 12 events per resource. A warning clearing
+is an observation. A refill counter increment takes precedence over a local
+mark within 24 hours. The predicted date needs at least three individual
+refills and uses the median interval between them.
+
+**Diagnostics → Model profile → Cloud catalogue** searches the selected
+account's cached types and models. Selecting a model fills the inspector.
+Inspecting it is a separate explicit request and leaves paired devices alone.
+Catalogue presence alone grants no controls.
 
 The **Diagnostics** tab gives administrators connection and freshness information, a bounded HTTP/MQTT/SSE
 journal, paired request/response bodies, model inspection, snapshots A/B and a manual
@@ -594,6 +672,8 @@ be addressed promptly.
 - [Automation examples](docs/automations.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Collecting diagnostics](docs/diagnostics.md)
+- [Build an HTTP request and compare SSE events](docs/diagnostics.md#build-and-send-an-appliance-request)
+- [Use the Python client without Home Assistant](docs/standalone.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)

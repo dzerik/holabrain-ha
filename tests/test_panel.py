@@ -93,7 +93,7 @@ async def test_options_flow_sets_the_option(
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] == "menu"
-    assert set(result["menu_options"]) == {"panel", "scan", "add_appliance"}
+    assert set(result["menu_options"]) == {"panel", "tariffs", "scan", "add_appliance"}
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input={"next_step_id": "panel"}

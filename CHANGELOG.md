@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.2] - 2026-12-26
+
+This release brings programme planning, consumption charts and maintenance
+to the HolaBrain panel. Existing accounts keep their settings. Set prices
+under **Configure → Tariffs** to see estimated costs. History import is
+optional. In Energy, use either the imported statistics or the live meters
+for a given appliance to avoid counting the same consumption twice.
+
+### Added
+
+- Track filter readings, cleaning reminders, refills and expected dates
+  per appliance. Maintenance marks stay local to Home Assistant.
+- Search the selected account's cloud catalogue in the model inspector.
+  Identify native support separately from bound appliances and cloud models.
+- Explore daily and monthly consumption, costs and observed programme
+  completions in Statistics. Administrators can explicitly import complete
+  daily readings into Home Assistant long-term statistics.
+- Keep the cached catalogue and reports across status polls. Refresh reports
+  on demand, on end-of-cycle push and periodically in exclusive mode.
+- Preview programme water and electricity use where a matching profile or
+  manual provides it. Optional account tariffs estimate running cost in the
+  Home Assistant currency.
+- Set or cancel the appliance timer on supported dishwashers. Set a delay
+  in hours or pick a finish deadline based on the selected cycle.
+- A per-appliance command sensor distinguishes a cloud receipt from a matching
+  state report. An unanswered write is never repeated by the verifier.
+- Choose a dishwasher programme by duration and temperature in the panel
+  and Lovelace card. Preview the selected extra, cycle stages and estimated
+  finish before starting. During a wash the card uses the actual countdown.
+- Read dishwasher cycle tables, stages and option restrictions for a bound
+  appliance in Diagnostics → Model profile. Check OTA availability and release
+  notes on demand without downloading or installing firmware.
+- Standalone Python programs can use [DollinClient.connect()](https://github.com/dzerik/holabrain-ha/blob/v0.36.2/docs/standalone.md)
+  to read device snapshots, follow SSE updates, renew the session and optionally
+  poll without Home Assistant.
+- Administrators can use Diagnostics → HTTP requests to query one appliance,
+  select supported command parameters, preview and copy the JSON, and confirm
+  delivery to the cloud. The transport journal shows HTTP exchanges and incoming
+  SSE events. The SSE section also reports connection count and disconnect reason.
+
+### Fixed
+
+- Keep request paths, server messages and raw network errors out of the
+  client's HTTP and authentication debug logs. Use the exchange ID, status
+  and numerical error code to correlate requests with diagnostics.
+- Load after Recorder when configured so that optional history import can
+  access statistics. Recorder stays optional for appliance control.
+- Restore dishwasher programmes reported under alternate names and include
+  cloud programmes once per wire code. Clear incompatible options on programme
+  changes and check model restrictions again before starting a wash.
+  The BDW 4150 allows Universal with Power Wash according to its live cycle
+  table. Automatic and Soak cycles no longer display a placeholder as 0 °C.
+- Align the model inspector with the rest of Diagnostics. Keep appliance filters,
+  snapshots and capture status in the journal. Select a sole appliance automatically
+  and preserve manual model searches across refreshes and filter changes.
+- Report why the last SSE connection ended, including missed heartbeats, closed
+  streams and session loss, without exposing request URLs or exception text.
+
 ## [0.28.2] - 2026-12-25
 
 ### Added
@@ -732,7 +790,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...HEAD
+[0.36.2]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...v0.36.2
 [0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1
 [0.26.7]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...v0.26.7

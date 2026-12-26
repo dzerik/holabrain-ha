@@ -1,5 +1,23 @@
 {
   "services": {
+    "schedule_dishwasher": {
+      "name": "Idish yuvish mashinasini kechiktirib ishga tushirish",
+      "description": "Dastur tanlash obyektini ko‘rsating. Tanlangan sikl uchun kechikish yoki kerakli tugash vaqtini belgilang.",
+      "fields": {
+        "delay_hours": {
+          "name": "Ishga tushirishni kechiktirish",
+          "description": "Hozirdan boshlab 1 dan 24 gacha butun soat."
+        },
+        "finish_by": {
+          "name": "Tugatish muddati",
+          "description": "Sana va vaqt Home Assistant vaqt mintaqasida. Taxminiy davomiylik ayirilgach, kechikish butun soatgacha pastga yaxlitlanadi. Haqiqiy tugash vaqti farq qilishi mumkin."
+        }
+      }
+    },
+    "cancel_dishwasher_schedule": {
+      "name": "Idish yuvish mashinasining kechiktirilgan ishga tushishini bekor qilish",
+      "description": "Yuvishni boshlamasdan kechikishni bekor qilish uchun dastur tanlash obyektini ko‘rsating."
+    },
     "capture_snapshot": {
       "name": "Diagnostika suratini saqlash",
       "description": "Qurilmaning Home Assistant keshidagi joriy holatini diagnostikada taqqoslash uchun saqlaydi.",
@@ -129,6 +147,10 @@
         "export": {
           "name": "Jurnalni eksport qilish",
           "description": "Jurnalni eksport qilish."
+        },
+        "include_catalog": {
+          "name": "Bulut katalogini qo‘shish",
+          "description": "Saqlangan turlar, modellar va tanlangan hisobga bog‘langan qurilmalar sonini qo‘shish. Jurnal eksportiga bu ma’lumotlar kiritilmaydi."
         }
       }
     },
@@ -147,6 +169,32 @@
         "duration_minutes": {
           "name": "Davomiylik (daqiqa)",
           "description": "Davomiylik (daqiqa)."
+        }
+      }
+    },
+    "debug_request": {
+      "name": "Qurilmaga HTTP so‘rovi",
+      "description": "Sozlamalar, holat, yuvish dasturlari yoki OTA maʼlumotlarini olish. Buyruqlar tasdiqlanishi kerak. Dasturni ishga tushirish yuvishni boshlaydi.",
+      "fields": {
+        "config_entry_id": {
+          "name": "HolaBrain hisobi",
+          "description": "HolaBrain hisobi."
+        },
+        "device_id": {
+          "name": "Qurilma",
+          "description": "Qurilma."
+        },
+        "action": {
+          "name": "So‘rov turi",
+          "description": "So‘rov turi."
+        },
+        "parameters": {
+          "name": "Buyruq parametrlari",
+          "description": "Yozish mumkin bo‘lgan kalitlarni va ularning qiymatlarini satr sifatida kiriting."
+        },
+        "confirm": {
+          "name": "Buyruqni tasdiqlash",
+          "description": "Buyruqni tasdiqlash."
         }
       }
     },
@@ -187,6 +235,31 @@
         "config_entry_id": {
           "name": "HolaBrain hisobi",
           "description": "HolaBrain hisobi."
+        }
+      }
+    },
+    "import_consumption_history": {
+      "name": "Sarf tarixini import qilish",
+      "description": "Saqlangan oylik hisobotdagi yakunlangan kunlar maʼlumotlarini elektr energiyasi va suv sarfining uzoq muddatli statistikasiga qoʻshadi. Avval import qilingan kunlarni oʻtkazib yuboradi. Administrator huquqlari kerak.",
+      "fields": {
+        "device_id": {
+          "name": "Qurilma",
+          "description": "Elektr energiyasi yoki suv sarfi haqida maʼlumot beradigan qurilmani tanlang."
+        }
+      }
+    },
+    "record_maintenance": {
+      "name": "Xizmat ko‘rsatishni qayd etish",
+      "description": "Jihoz sozlamalarini o‘zgartirmay, eslatma yoki qaydni Home Assistant tizimida saqlaydi.",
+      "fields": {
+        "device_id": {
+          "name": "Jihoz"
+        },
+        "action": {
+          "name": "Amal"
+        },
+        "cycles": {
+          "name": "Tozalash oralig‘idagi sikllar (0 eslatmani o‘chiradi)"
         }
       }
     }
@@ -250,11 +323,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Panel",
+        "title": "HolaBrain sozlamalari",
         "menu_options": {
           "panel": "Panel",
           "scan": "Qurilmalarni qidirish",
-          "add_appliance": "Qurilma qo‘shish"
+          "add_appliance": "Qurilma qo‘shish",
+          "tariffs": "Suv va elektr energiyasi tariflari"
         }
       },
       "panel": {
@@ -276,6 +350,14 @@
           "bssid": "Router MAC manzili (BSSID) — ixtiyoriy",
           "wifi_password": "Wi-Fi paroli — ixtiyoriy"
         }
+      },
+      "tariffs": {
+        "title": "Suv va elektr energiyasi tariflari",
+        "description": "Ushbu hisob uchun tariflarni Home Assistant valyutasida kiriting. Tarif bo‘yicha hisoblashni to‘xtatish uchun tegishli maydonni bo‘shating.",
+        "data": {
+          "electricity_price_per_kwh": "1 kVt·soat elektr energiyasi narxi",
+          "water_price_per_m3": "1 m³ suv narxi"
+        }
       }
     },
     "abort": {
@@ -293,7 +375,8 @@
       "serial_unknown": "Bulut bunday seriya raqamini bilmaydi. Yorliq bilan solishtiring.",
       "not_claimable": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi.",
       "cannot_connect": "HolaBrain buluti bilan bog‘lanib bo‘lmadi.",
-      "not_claimable_try_wifi": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi."
+      "not_claimable_try_wifi": "Bulut bu qurilmani bermaydi. Uni mobil ilova orqali qo‘shing. Juftlash tugmasini bosmang: u Wi-Fi sozlamalarini o‘chiradi.",
+      "invalid_tariff": "Noldan kam bo‘lmagan narxni kiriting."
     }
   },
   "entity": {
@@ -417,6 +500,27 @@
       },
       "water_year": {
         "name": "Yillik suv"
+      },
+      "command_status": {
+        "name": "Oxirgi buyruq",
+        "state": {
+          "idle": "Buyruqlar yo‘q",
+          "sending": "Buyruq yuborilmoqda",
+          "accepted": "Bulut buyruqni qabul qildi",
+          "confirmed": "Qurilma holatni tasdiqladi",
+          "unconfirmed": "O‘zgarish tasdiqlanmadi",
+          "failed": "Yuborish xatosi"
+        }
+      },
+      "observed_cycles": {
+        "name": "HA kuzatgan tugallangan sikllar"
+      },
+      "maintenance": {
+        "name": "Xizmat ko‘rsatish",
+        "state": {
+          "due": "Tozalash vaqti keldi",
+          "ok": "Tozalash shart emas"
+        }
       }
     },
     "binary_sensor": {
@@ -619,6 +723,21 @@
     }
   },
   "exceptions": {
+    "delay_unsupported": {
+      "message": "Kechiktirishni qo‘llaydigan idish yuvish mashinasining dastur tanlash obyektini ko‘rsating."
+    },
+    "delay_not_standby": {
+      "message": "Ishga tushirishni faqat kutish rejimida kechiktirish mumkin."
+    },
+    "delay_inactive": {
+      "message": "Bekor qilish uchun kechiktirilgan ishga tushirish yo‘q."
+    },
+    "delay_invalid": {
+      "message": "1 dan 24 gacha butun soatlik kechikish yoki shunday kechikishga imkon beruvchi mahalliy tugash vaqtini kiriting."
+    },
+    "delay_no_duration": {
+      "message": "Bu dastur va tanlangan parametr davomiyligi noma’lum. Kechikishni soatlarda ko‘rsating."
+    },
     "snapshot_device_not_found": {
       "message": "Tanlangan qurilma hisobdagi qurilmalar roʻyxatida endi yoʻq."
     },
@@ -633,6 +752,9 @@
     },
     "no_cook_mode": {
       "message": "Pechni ishga tushirishdan oldin pishirish rejimini tanlang."
+    },
+    "incompatible_extra": {
+      "message": "Bu parametr tanlangan dastur uchun mavjud emas. Boshqa parametrni tanlang yoki uni oʻchiring."
     },
     "no_program": {
       "message": "Idish yuvish mashinasini ishga tushirishdan oldin dasturni tanlang."
@@ -691,6 +813,12 @@
     "debug_invalid_duration": {
       "message": "Yozish davomiyligi 1 dan 60 daqiqagacha boʻlishi kerak."
     },
+    "debug_request_invalid": {
+      "message": "Qurilmaning mavjudligi, parametrlari va buyruq tasdig‘ini tekshiring."
+    },
+    "debug_request_failed": {
+      "message": "Bulutga so‘rov bajarilmadi. Qayta urinishdan oldin almashuv jurnali va qurilma holatini tekshiring."
+    },
     "debug_invalid_payload": {
       "message": "Xabar notoʻgʻri: 64 KiB gacha JSON yoki UTF-8 matni kerak."
     },
@@ -705,6 +833,21 @@
     },
     "debug_publish_rejected": {
       "message": "MQTT yuborilishi rad etildi (kod: {code}). Yetkazilish nomaʼlum boʻlishi mumkin; integratsiya qayta yubormadi."
+    },
+    "history_unavailable": {
+      "message": "Ushbu qurilmada yakunlangan kunlar uchun maʼlumot yoʻq. Sarf maʼlumotlarini yangilang va qayta urinib koʻring."
+    },
+    "history_recorder_unavailable": {
+      "message": "Sarf tarixini import qilish uchun Recorder xizmatini yoqing va ishga tushiring."
+    },
+    "history_incompatible": {
+      "message": "Oʻlchov birliklari yoki jamlangan qiymatlar mavjud statistikaga mos kelmaydi. Import qilishdan oldin statistikani tekshiring."
+    },
+    "history_write_failed": {
+      "message": "Recorder barcha koʻrsatkichlar yozilganini tasdiqlamadi. Recorder jurnalini tekshiring va qayta urinib koʻring."
+    },
+    "invalid_maintenance": {
+      "message": "Jihoz amalni qo‘llashini va eslatma oralig‘ini tekshiring."
     }
   },
   "issues": {

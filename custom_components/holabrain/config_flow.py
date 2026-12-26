@@ -15,6 +15,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig
 
 from .aiodollin import (
     AuthError,
@@ -39,6 +40,7 @@ from .const import (
     DEFAULT_REGION,
     DOMAIN,
 )
+from .estimates import CONF_ELECTRICITY_PRICE, CONF_WATER_PRICE, valid_amount
 from .http_client import async_create_http_client
 from .store import STORAGE_KEY
 
@@ -186,7 +188,7 @@ class HolabrainOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init", menu_options=["panel", "scan", "add_appliance"]
+            step_id="init", menu_options=["panel", "tariffs", "scan", "add_appliance"]
         )
 
     async def async_step_panel(
@@ -198,6 +200,35 @@ class HolabrainOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="panel",
             data_schema=vol.Schema({vol.Required(CONF_PANEL, default=current): bool}),
+        )
+
+    async def async_step_tariffs(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Blank fields remove the corresponding tariff, including a previous zero."""
+        fields = (CONF_ELECTRICITY_PRICE, CONF_WATER_PRICE)
+        options = self.config_entry.options
+        errors = {}
+        if user_input is not None:
+            updated = dict(options)
+            for key in fields:
+                if key not in user_input:
+                    updated.pop(key, None)
+                elif valid_amount(user_input[key]):
+                    updated[key] = user_input[key]
+                else:
+                    errors[key] = "invalid_tariff"
+            if not errors:
+                return self.async_create_entry(data=updated)
+
+        price = NumberSelector(
+            NumberSelectorConfig(min=0, step="any", unit_of_measurement=self.hass.config.currency)
+        )
+        schema = vol.Schema({vol.Optional(key): price for key in fields})
+        return self.async_show_form(
+            step_id="tariffs",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or options),
+            errors=errors,
         )
 
     async def async_step_scan(

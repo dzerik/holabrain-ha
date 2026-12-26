@@ -161,6 +161,13 @@ class SseChannel:
         )
         self._last_event: str | None = None
         self._last_heartbeat: str | None = None
+        self._last_disconnect: str | None = None
+        self._running = False
+
+    @property
+    def running(self) -> bool:
+        """Whether a reader owns this channel, including during reconnect backoff."""
+        return self._running
 
     def diagnostics(self) -> dict[str, Any]:
         return {
@@ -168,6 +175,7 @@ class SseChannel:
             "connected": self._state == "connected",
             "last_event": self._last_event,
             "last_heartbeat": self._last_heartbeat,
+            "last_disconnect": self._last_disconnect,
             **self._stats,
         }
 
@@ -229,6 +237,9 @@ class SseChannel:
         if self._http.region not in _HOSTS:
             self._state = "unsupported"
             return
+        if self._running:
+            raise RuntimeError("SSE reader already running")
+        self._running = True
         blocked: Session | None = None
         resolved: Session | None = None
         session: Session | None = None
@@ -269,16 +280,29 @@ class SseChannel:
                             )
                             async with wire:
                                 await self._connect(wire, session, receive)
+                        self._last_disconnect = "eof"
                         self._state = "retry"
                 except (AuthError, _SessionLost):
+                    self._last_disconnect = "session"
                     blocked = session
                     self._state = "waiting"
-                except Exception:
+                except Exception as exc:
                     # Even exception text from an HTTP library can include a signed URL.
+                    if isinstance(exc, TimeoutError):
+                        self._last_disconnect = (
+                            "heartbeat_timeout" if self._state == "connected" else "connect_timeout"
+                        )
+                    elif isinstance(exc, httpx.TransportError):
+                        self._last_disconnect = "network"
+                    elif isinstance(exc, ValueError):
+                        self._last_disconnect = "protocol"
+                    else:
+                        self._last_disconnect = "internal"
                     self._stats["errors"] += 1
                     self._state = "retry"
                 await asyncio.sleep(_RETRY_SECONDS)
         finally:
+            self._running = False
             if self._state != "unsupported":
                 self._state = "off"
 

@@ -17,7 +17,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import HolabrainCoordinator
-from .registry import CategorySpec, get_category
+from .registry import CategorySpec, NumberSpec, SelectSpec, get_category
 
 _Spec = TypeVar("_Spec")
 
@@ -53,6 +53,26 @@ def supports(coordinator: HolabrainCoordinator, thing_code: str, feature: str) -
     """
     profile = coordinator.capability_for(thing_code)
     return profile is not None and profile.supports(feature)
+
+
+def number_max(coordinator: HolabrainCoordinator, code: str, spec: NumberSpec) -> int:
+    """Apply the model's gear count to the category range."""
+    if spec.max_from_gear and (profile := coordinator.capability_for(code)):
+        return profile.gear_max(spec.max_from_gear) or spec.native_max
+    return spec.native_max
+
+
+def select_options(
+    coordinator: HolabrainCoordinator, code: str, spec: SelectSpec
+) -> dict[str, str]:
+    """Resolve the same named wire values for the platform and command builder."""
+    if not (source := spec.options_from_capability):
+        return dict(spec.options)
+    if (profile := coordinator.capability_for(code)) is None:
+        return {}
+    if source == "mode":
+        return dict(profile.mode_codes())
+    return {value: value for value in profile.option_values(source)}
 
 
 def _is_gated_out(spec: Any, coordinator: HolabrainCoordinator, thing_code: str) -> bool:
