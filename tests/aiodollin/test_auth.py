@@ -152,16 +152,18 @@ async def test_an_expiry_is_not_counted_as_a_session_takeover():
 
 
 @pytest.mark.asyncio
-async def test_rejected_credentials_never_trigger_another_login():
+async def test_rejected_credentials_never_trigger_another_login(caplog):
     """Resending a password the cloud just refused is how an account gets locked."""
     transport = FakeTransport(oem=[CredentialsRejectedError("wrong credentials")])
+    caplog.set_level("DEBUG", logger="custom_components.holabrain.aiodollin")
     auth = AuthManager(
         transport, InMemoryTokenStore(Session(access_token="STALE")), account="a@b.c",
         password="pw",
     )
 
     with pytest.raises(CredentialsRejectedError):
-        await auth.oem("/v1/thing")
+        await auth.oem("/v1/private-path-canary")
+    assert "private-path-canary" not in caplog.text
 
     # Exactly one request: the original. No login was attempted.
     assert len(transport.oem_calls) == 1

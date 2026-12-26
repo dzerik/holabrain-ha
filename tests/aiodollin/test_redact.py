@@ -87,7 +87,8 @@ async def test_debug_logging_a_device_call_leaks_neither_the_id_nor_the_token(ca
     assert ours, "the request should have been logged at debug"
     assert THING_CODE not in ours
     assert token not in ours
-    assert pseudonym(THING_CODE) in ours
+    assert pseudonym(THING_CODE) not in ours
+    assert "HTTP 200" in ours
 
 
 @pytest.mark.asyncio
@@ -105,4 +106,21 @@ async def test_an_unmapped_business_code_is_logged_with_its_number(caplog):
     await client.aclose()
 
     assert "40004" in caplog.text
-    assert "Token has expired" in caplog.text
+    assert "Token has expired" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_transport_logs_omit_dynamic_paths_and_network_error_text(caplog):
+    from custom_components.holabrain.aiodollin.exceptions import NetworkError
+
+    def handler(request):
+        raise httpx.ReadTimeout("private-error-canary")
+
+    caplog.set_level(logging.DEBUG, logger="custom_components.holabrain.aiodollin")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(NetworkError) as error:
+            await HttpTransport(client, region="eu").oem_request("/v1/private-path-canary")
+    assert "private-error-canary" not in str(error.value)
+    assert "private-error-canary" not in caplog.text
+    assert "private-path-canary" not in caplog.text
+    assert "ReadTimeout" in caplog.text
