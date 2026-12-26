@@ -40,5 +40,24 @@ window.runCommandChecks = async () => {
   }
   return "Receipt, confirmation source, timeout, idle";
 };
+window.runToolTabChecks = async () => {
+  const {hass, add} = sample();
+  const panel = document.createElement("holabrain-panel");
+  document.querySelector("main").replaceChildren(panel);
+  const tabs = () => [...panel.shadowRoot.querySelectorAll('[role="tab"]')];
+  panel.hass = hass;
+  await settle();
+  assert(tabs().length === 2, "unrelated appliance");
+  add("runs", "observed_cycles", "0", {cycles: []});
+  panel.hass = {...hass, user:{is_admin:false}, entities:{...hass.entities}};
+  await settle();
+  const usage = tabs().find(el => el.textContent.includes("Statistics"));
+  assert(usage, "statistics tab for observed programmes");
+  usage.click();
+  await settle();
+  assert(panel.shadowRoot.querySelector("holabrain-usage")?.devices.length === 1,
+    "statistics bindings");
+  return "Capability-dependent statistics and ordinary-user access";
+};
 </script>
 </html>

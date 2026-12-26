@@ -116,6 +116,9 @@
       },
       "command_status": {
         "default": "mdi:message-check-outline"
+      },
+      "observed_cycles": {
+        "default": "mdi:counter"
       }
     },
     "switch": {
@@ -193,6 +196,9 @@
     },
     "mqtt_subscription_probe": {
       "service": "mdi:connection"
+    },
+    "import_consumption_history": {
+      "service": "mdi:database-import"
     }
   }
 }

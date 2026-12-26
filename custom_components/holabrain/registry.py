@@ -758,7 +758,7 @@ _WASHER_FAULT = {
     "0": "none", "16": "e10", "18": "e12", "33": "e21", "48": "e30",
     "51": "e33", "55": "e37",
 }
-_WASHER_PROGRAM = {
+WASHER_PROGRAMS = {
     "cotton": "0", "cotton_eco": "1", "quick": "2", "mix": "3", "synthetic": "4",
     "wool": "5", "baby": "6", "sport": "7", "rinse_spin": "8", "spin_only": "9",
     "drum_clean": "10", "steam_wash": "11", "wash_dry": "12", "dry": "13",
@@ -847,7 +847,7 @@ WASHER = CategorySpec(
                    entity_category=EntityCategory.CONFIG),
     ),
     selects=(
-        SelectSpec("cycle", "program", command_key="cycle", options=_WASHER_PROGRAM,
+        SelectSpec("cycle", "program", command_key="cycle", options=WASHER_PROGRAMS,
                    capability="program_supported"),
         SelectSpec("temp", "wash_temperature", command_key="temp",
                    options=_WASHER_TEMPERATURE, capability="temp_editable"),

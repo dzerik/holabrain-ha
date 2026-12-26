@@ -233,6 +233,16 @@
           "description": "HolaBrain account."
         }
       }
+    },
+    "import_consumption_history": {
+      "name": "Import consumption history",
+      "description": "Adds completed days from the cached monthly report to long-term statistics for energy and water. Skips days already imported. Requires administrator access.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select an appliance that reports energy or water use."
+        }
+      }
     }
   },
   "config": {
@@ -482,6 +492,9 @@
           "unconfirmed": "Change unconfirmed",
           "failed": "Send failed"
         }
+      },
+      "observed_cycles": {
+        "name": "Completed cycles observed by HA"
       }
     },
     "binary_sensor": {
@@ -794,6 +807,18 @@
     },
     "debug_publish_rejected": {
       "message": "MQTT publication was rejected (code: {code}). Delivery may be unknown; the integration did not retry."
+    },
+    "history_unavailable": {
+      "message": "No completed days are available for this appliance. Refresh its consumption data and try again."
+    },
+    "history_recorder_unavailable": {
+      "message": "Recorder must be enabled and running to import consumption history."
+    },
+    "history_incompatible": {
+      "message": "The units or cumulative totals are incompatible with the existing statistics. Check the statistics before importing."
+    },
+    "history_write_failed": {
+      "message": "Recorder could not confirm all imported readings. Check the Recorder log and try again."
     }
   },
   "issues": {

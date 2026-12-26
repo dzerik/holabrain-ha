@@ -233,6 +233,16 @@
           "description": "HolaBrain hisobi."
         }
       }
+    },
+    "import_consumption_history": {
+      "name": "Sarf tarixini import qilish",
+      "description": "Saqlangan oylik hisobotdagi yakunlangan kunlar maʼlumotlarini elektr energiyasi va suv sarfining uzoq muddatli statistikasiga qoʻshadi. Avval import qilingan kunlarni oʻtkazib yuboradi. Administrator huquqlari kerak.",
+      "fields": {
+        "device_id": {
+          "name": "Qurilma",
+          "description": "Elektr energiyasi yoki suv sarfi haqida maʼlumot beradigan qurilmani tanlang."
+        }
+      }
     }
   },
   "config": {
@@ -482,6 +492,9 @@
           "unconfirmed": "O‘zgarish tasdiqlanmadi",
           "failed": "Yuborish xatosi"
         }
+      },
+      "observed_cycles": {
+        "name": "HA kuzatgan tugallangan sikllar"
       }
     },
     "binary_sensor": {
@@ -794,6 +807,18 @@
     },
     "debug_publish_rejected": {
       "message": "MQTT yuborilishi rad etildi (kod: {code}). Yetkazilish nomaʼlum boʻlishi mumkin; integratsiya qayta yubormadi."
+    },
+    "history_unavailable": {
+      "message": "Ushbu qurilmada yakunlangan kunlar uchun maʼlumot yoʻq. Sarf maʼlumotlarini yangilang va qayta urinib koʻring."
+    },
+    "history_recorder_unavailable": {
+      "message": "Sarf tarixini import qilish uchun Recorder xizmatini yoqing va ishga tushiring."
+    },
+    "history_incompatible": {
+      "message": "Oʻlchov birliklari yoki jamlangan qiymatlar mavjud statistikaga mos kelmaydi. Import qilishdan oldin statistikani tekshiring."
+    },
+    "history_write_failed": {
+      "message": "Recorder barcha koʻrsatkichlar yozilganini tasdiqlamadi. Recorder jurnalini tekshiring va qayta urinib koʻring."
     }
   },
   "issues": {

@@ -39,12 +39,12 @@ in diagnostics or tests. Keep all versions local. Verify each step in isolation.
 
 ## 0.35 · Consumption history
 
-- [ ] Test date alignment, missing samples, unfinished days, repeat imports,
+- [x] Test date alignment, missing samples, unfinished days, repeat imports,
   different accounts, and HA recorder compatibility.
-- [ ] Add dated measurements to `consumption.py`. Register the explicit
+- [x] Add dated measurements to `consumption.py`. Register the explicit
   admin import in `history.py`. Render daily and monthly series on a
   statistics tab with unit-aware costs and programme usage where known.
-- [ ] Run `pytest --no-cov -k 'history or consumption'` and the panel fixture.
+- [x] Run `pytest --no-cov -k 'history or consumption'` and the panel fixture.
   Confirm on HA that bucket shapes match real reports. Commit 0.35.0.
 
 ## 0.36 · Maintenance and cloud catalogue

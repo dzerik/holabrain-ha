@@ -1,0 +1,170 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HolaBrain usage fixture</title>
+<style>
+  body { margin:16px; font:15px Arial,sans-serif; background:#f4f6f8;
+    --primary-text-color:#19232d; --secondary-text-color:#536575;
+    --primary-color:#047a9a; --divider-color:#dbe2e8; }
+</style>
+<main></main>
+<script type="module">
+import "../../custom_components/holabrain/www/components/holabrain-usage.js";
+const check = (condition, message) => { if (!condition) throw new Error(message); };
+
+function fixture() {
+  const calls = [];
+  const hass = {
+    user: {is_admin: false}, language: "en", states: {}, config:{time_zone:"Europe/Moscow"},
+    callWS: async message => {
+      calls.push(message);
+      return {response:{energy:{imported:2},water:{imported:1}}};
+    },
+  };
+  const device = {name:"Kitchen dishwasher", id:"kitchen", roles:{}, visibleEntityIds:[]};
+  function add(role, state, attributes) {
+    const id = "sensor.kitchen_" + role;
+    device.roles[role] = id;
+    device.visibleEntityIds.push(id);
+    hass.states[id] = {entity_id:id, state, attributes};
+  }
+  const dates = ["2025-03-01", "2025-03-02", "2025-03-04", "2025-03-05"];
+  add("energy_month", "1.5", {
+    history_as_of:"2025-03-05", history_unit:"kWh", history_period:"day", unit_of_measurement:"kWh",
+    history:dates.map((date,i)=>({date,value:[0.6,0,0.9,100][i]})),
+    history_costs:{"2025-03-04":5.4}, period_cost:9, currency:"USD",
+  });
+  add("water_month", "0.018", {
+    history_as_of:"2025-03-05", history_unit:"L", history_period:"day", unit_of_measurement:"m³",
+    history:[{date:dates[0],value:8},{date:dates[2],value:10}],
+  });
+  return {hass, device, calls, add};
+}
+
+window.runUsageChecks = async () => {
+  const usage = document.createElement("holabrain-usage");
+  document.querySelector("main").replaceChildren(usage);
+  const root = usage.shadowRoot;
+  const {hass, device, calls, add} = fixture();
+  usage.devices = [device, {id:"lamp", name:"Lamp", roles:{}, visibleEntityIds:[]}];
+  const update = async () => {
+    usage.hass = {...hass, states:{...hass.states}};
+    await usage.updateComplete;
+  };
+  await update();
+  const find = selector => root.querySelector(selector);
+  const text = selector => find(selector)?.textContent || "";
+  check(!root.textContent.includes("Lamp"), "Hide unsupported appliances");
+  check(text("article").includes(device.name), "A report is labelled with its device");
+  const chart = role => find(`[data-metric="${role}"]`);
+  const slider = chart("energy").querySelector("input");
+  check(slider.max === "3" && slider.value === "3", "Exclude unfinished day, preserve calendar gaps");
+  check(chart("water").textContent.includes("10 L"), "Cloud litre units override display m³ in chart");
+  check(chart("energy").textContent.includes("$5.40") && chart("energy").textContent.includes("$9.00"),
+    "Show both day and report prices");
+  for (const [index, reading] of [[2,"No reading"], [1,"0 kWh"]]) {
+    slider.value = index;
+    slider.dispatchEvent(new Event("input"));
+    await usage.updateComplete;
+    check(chart("energy").textContent.includes(reading), "Gaps are not zero");
+  }
+  check(!calls.length && !find("[data-import]"), "No writes or admin controls for viewers");
+  add("energy_year", "40.5", {
+    history_as_of:"2025-03-05", history_unit:"kWh", history_period:"month", unit_of_measurement:"kWh",
+    history:[{date:"2025-01", value:12}, {date:"2025-02", value:15}, {date:"2025-03",value:6}],
+    history_costs:{"2025-02":90}, currency:"USD",
+  });
+  add("water_year", "130", {
+    history_as_of:"2025-03-05", history_unit:"L", history_period:"month", unit_of_measurement:"L",
+    history:[{date:"2024-12", value:100},{date:"2025-02", value:80}],
+  });
+  await update();
+  find('[data-period="month"]').click();
+  await usage.updateComplete;
+  check(chart("energy").textContent.includes("$90.00") &&
+    chart("energy").textContent.includes("Feb 2025"), "Latest completed month with cost");
+  check(chart("energy").textContent.includes("+25%"), "Compare consecutive months only");
+  check(!chart("water").querySelector(".change"), "Do not bridge missing months");
+  find('[data-period="day"]').click();
+  await usage.updateComplete;
+  add("program", "eco", {});
+  hass.formatEntityState = (state, override) =>
+    ({eco:"Economy",rapid:"Fast"}[override] || state.state + " " + state.attributes.unit_of_measurement);
+  add("observed_cycles", "6", {cycles:[
+    {finished:"2025-03-01T00:01:00+03:00",program:"eco"},
+    {finished:"2025-03-03T11:00:00+03:00",program:"eco"},
+    {finished:"2025-03-04T20:00:00+03:00",program:"rapid"},
+    {finished:"2025-03-04T21:00:00+03:00",program:"eco"},
+    {finished:"2025-03-05T10:00:00+03:00",program:"rapid"},
+    {finished:"malformed",program:"invalid"},
+  ]});
+  await update();
+  check(text(".average").includes("0.5 kWh") && text(".average").includes("6 L"),
+    "Only 3 cycles on two matching full report days contribute");
+  check(text(".programmes").includes("Economy") && text(".programmes").includes("Fast") &&
+    !text(".programmes").includes("invalid"), "HA translates programmes, ignoring invalid dates");
+  check(text(".programmes").includes("60%"), "All observed cycles contribute to programme share");
+  // The registry hides this dedicated reporting role from generic controls.
+  device.visibleEntityIds = device.visibleEntityIds.filter(id => id !== device.roles.observed_cycles);
+  usage.devices = [{...device,visibleEntityIds:[]}];
+  await update();
+  check(!find(".metric") && !find(".average") && find(".programmes"),
+    "A device may have programmes without consumption data");
+  hass.entities = {[device.roles.observed_cycles]:{hidden_by:"user"}};
+  await update();
+  check(!find("article"), "A user-hidden dedicated report stays hidden");
+  hass.entities = {};
+  usage.devices = [device];
+  hass.user.is_admin = true;
+  await update();
+  const click = async selector => { find(selector).click(); await usage.updateComplete; };
+  await click("[data-import]");
+  check(!calls.length && find("[data-confirm]"), "Import needs confirmation");
+  await click("[data-cancel]");
+  check(!calls.length && !find("[data-confirm]"), "Cancellation is local");
+  await click("[data-import]");
+  await click("[data-confirm]");
+  await usage.updateComplete;
+  check(calls.length === 1 && calls[0].service_data.device_id === device.id &&
+    calls[0].type === "call_service" && calls[0].domain === "holabrain" &&
+    calls[0].service === "import_consumption_history" && calls[0].return_response,
+    "Explicit import only targets this appliance");
+  check(text("[role=status]").includes("2") && text("[role=status]").includes("1"),
+    "Actual import counts are announced");
+  hass.language = "ru";
+  await update();
+  check(text(".average").includes("0,5 кВт·ч"), "Localized quantities");
+  hass.callWS = async () => { throw new Error("backend failed"); };
+  await update();
+  await click("[data-import]");
+  await click("[data-confirm]");
+  await usage.updateComplete;
+  check(find('[role=alert]') && !find("[data-import]").disabled, "Failure allows an explicit retry");
+  const secondId = "sensor.study_water";
+  hass.states[secondId] = {
+    entity_id:secondId, state:"42", attributes:{
+      unit_of_measurement:"L", history_as_of:"2025-03-05", history_unit:"L", history_period:"day",
+      history:[{date:"2025-03-03",value:42}],
+    },
+  };
+  usage.devices = [device,{
+    name:"Study", id:"study", roles:{water_month:secondId}, visibleEntityIds:[secondId],
+    configEntries:["first","second"],
+  }];
+  await update();
+  const study = root.querySelectorAll("article")[1];
+  check(study?.textContent.includes("42 л") && !study.querySelector("[data-import]") &&
+    !study.querySelector(".average"), "No cross-device samples or ambiguous-account imports");
+  usage.devices = [device];
+  hass.user.is_admin = false;
+  hass.states[device.roles.energy_month].attributes.history = Array.from({length:31}, (_,i) => ({
+    date:"2025-01-" + String(i + 1).padStart(2,"0"), value:Math.round((i * 13 + 5) % 17) / 10,
+  }));
+  hass.states[device.roles.energy_month].attributes.history_as_of = "2025-02-01";
+  await update();
+  check(chart("energy").querySelectorAll(".bar").length === 31, "All 31 days fit a month");
+  check(!find("[data-import]") && !find("[role=alert]"), "Admin controls leave with privileges");
+  check(usage.scrollWidth <= usage.clientWidth + 1, "Usage fits the available width");
+  return "Daily and monthly reports, cycles, programme shares, admin import and retry";
+};
+</script>

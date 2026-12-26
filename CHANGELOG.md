@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Explore daily and monthly consumption, costs and observed programme
+  completions in Statistics. Administrators can explicitly import complete
+  daily readings into Home Assistant long-term statistics.
+- Keep the cached catalogue and reports across status polls. Refresh reports
+  on demand, on end-of-cycle push and periodically in exclusive mode.
 - Preview programme water and electricity use where a matching profile or
   manual provides it. Optional account tariffs estimate running cost in the
   Home Assistant currency.

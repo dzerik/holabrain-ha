@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, ClassVar
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HolabrainConfigEntry
+from .activity import CYCLE_SPECS
 from .aiodollin import DeviceState
 from .command_tracking import STATES as COMMAND_STATES
 from .consumption import build_consumption_entities
@@ -47,11 +48,33 @@ async def async_setup_entry(
                 for code, device in coordinator.devices.items()
                 if code not in seen and get_category(device.device_type)
             ]
+            + [
+                HolabrainObservedCycles(coordinator, code, "observed_cycles")
+                for code, device in coordinator.devices.items()
+                if code not in seen and (spec := get_category(device.device_type))
+                and spec.category in CYCLE_SPECS
+            ]
             + build_consumption_entities(coordinator, seen)
             + build_generic_entities(coordinator, seen)
             + build_unmapped_entities(coordinator, seen)
         ),
     )
+
+
+class HolabrainObservedCycles(HolabrainEntity, SensorEntity):
+    """Count completions actually observed by this integration."""
+
+    _attr_translation_key = "observed_cycles"
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _unrecorded_attributes: ClassVar[frozenset[str]] = frozenset({"cycles"})
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.activity.completed(self._thing_code)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"cycles": self.coordinator.activity.cycles(self._thing_code)}
 
 
 class HolabrainCommandStatus(HolabrainEntity, SensorEntity):

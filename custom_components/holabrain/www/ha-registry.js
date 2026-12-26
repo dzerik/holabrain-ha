@@ -41,6 +41,7 @@ export const KNOWN_ROLES = [
   "refresh_now",
   "refresh_token",
   "command_status",
+  "observed_cycles",
   // consumption, aggregated by the cloud rather than read off the appliance
   "energy_month",
   "energy_year",
@@ -187,7 +188,7 @@ export function buildDevices(hass, registry) {
       visibleEntityIds: items
         // The shared card presents command feedback above the appliance.
         .filter((item) => !item.entry?.hidden && !item.entry?.hidden_by &&
-          item.entityId !== roles.command_status)
+          item.entityId !== roles.command_status && item.entityId !== roles.observed_cycles)
         .map((item) => item.entityId),
     });
   }
