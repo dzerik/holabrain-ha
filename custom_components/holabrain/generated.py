@@ -73,6 +73,19 @@ def _validate(key: str, spec: dict, protocol: int | None) -> None:
         raise ValueError("Invalid guard")
     if spec.get("unit") is not None and not _text(spec["unit"]):
         raise ValueError("Invalid unit")
+    # Plugin display hints are deliberately separate from a control's allowed domain.
+    if "labels" in spec:
+        labels = spec["labels"]
+        if (
+            platform != "sensor"
+            or spec.get("unit")
+            or spec.get("options")
+            or not isinstance(labels, dict)
+            or not 1 <= len(labels) <= 256
+            or not all(_text(k) and _text(v) for k, v in labels.items())
+            or len(set(labels.values())) != len(labels)
+        ):
+            raise ValueError("Invalid sensor labels")
     options = spec.get("options", {})
     if not isinstance(options, dict) or not all(_text(k) and _text(v) for k, v in options.items()):
         raise ValueError("Invalid options")
@@ -236,6 +249,8 @@ class HolabrainProfileSensor(_Generated, SensorEntity):
         value = self._value()
         if type(value) not in (str, bool, float, int) or len(str(value)) > 255:
             return None
+        if self.spec.get("labels"):
+            return self.spec["labels"].get(str(value), value)
         if self.spec.get("options"):
             return self.spec["options"].get(str(value))
         if self._attr_native_unit_of_measurement:

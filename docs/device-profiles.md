@@ -113,13 +113,18 @@ python -m scripts.device_profiles check build/new/profile.json \
   --against build/e1/profile.json
 ```
 
-Only `--registry` loads HA. Review missing and extra names, descriptor gaps,
+For `check`, only `--registry` loads HA. Review missing and extra names, descriptor gaps,
 state rules and guards separately. A matching name alone proves no command
 semantics. A null reference means there is no hand-written category. Comparing
 two versions requires identical device identity. Differences are informational.
 Malformed input fails the command.
 
 ## Install a reviewed profile
+
+For observed fields only, [generate an installation package](profile-generation.md).
+The `generate` command loads HA locally to exclude built-in keys, check each
+manifest and create a review page. The following steps describe the broader
+`build` output, which also allows pending keys.
 
 1. Inspect `ha.json` locally. Treat its verified codes as trusted control
    configuration. Copy only this file into `config/holabrain_profiles/` under

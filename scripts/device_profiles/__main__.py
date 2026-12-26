@@ -18,7 +18,7 @@ from .literals import extract_literals
 from .model import Profile, device_id, read_json, validate, write_json
 from .project import project
 from .recipes import recipes
-from .semantics import resolve
+from .semantics import check_readings, resolve
 
 
 def _identity(args, trace: dict, diagnostics: list) -> dict:
@@ -109,9 +109,10 @@ def compile_profile(args: argparse.Namespace) -> dict:
     if args.journal:
         ref = journal_target(p.data["device"], diagnostics, args.device_ref)
         observed = learn(p, [read_json(path) for path in args.journal], ref)
-    resolve(p, samples, trace, journal_values=observed)
+    values = resolve(p, samples, trace, journal_values=observed)
     keys = {k for k in p.data["properties"] if not k.startswith("lua.")}
     infer_domains(p.data, extract_literals(source, keys) if source else [])
+    check_readings(p.data, values)
     p.data["links"] = infer_links(p.data, trace.get("pairs"))
     p.data["commands"].sort(key=lambda c: json.dumps(c, sort_keys=True))
     p.data["formulas"] = extract_formulas(source, keys) if source else []
@@ -145,6 +146,13 @@ def main(argv: list[str] | None = None) -> int:
             "--entities", type=Path, help="JSON mapping from field to entity_id"
         )
         subcommand.add_argument("--out", type=Path, required=True)
+    generate = commands.add_parser("generate", help="Package observed additions for Home Assistant")
+    generate.add_argument("profiles", type=Path, nargs="*")
+    generate.add_argument("--diagnostics", type=Path, help="Match static packages to HA devices")
+    generate.add_argument("--journal", type=Path, action="append", default=[])
+    generate.add_argument("--device-ref", help="Limit account diagnostics to one pseudonym")
+    generate.add_argument("--locale", help="Prefer unambiguous translated sensor titles")
+    generate.add_argument("--out", type=Path, required=True)
     check = commands.add_parser("check", help="Audit a profile after independent generation")
     check.add_argument("profile", type=Path)
     check.add_argument("--against", type=Path, help="Older profile for the same device identity")
@@ -167,6 +175,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.out.exists():
             raise ValueError("Choose a new output directory")
+        if args.action == "generate":
+            from .generation import generate
+
+            totals = generate(args)
+            print(f"{args.out}: {totals['manifests']} manifests, "
+                  f"{totals['readings']} readings, {totals['controls']} controls")
+            return 0
         generating = args.action == "build"
         profile = compile_profile(args) if generating else read_json(args.profile)
         validate(profile)

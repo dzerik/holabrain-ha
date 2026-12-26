@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>HolaBrain · Конфигурация HA</title>
+<style>
+:root{color-scheme:light;--bg:#f0f5f6;--ink:#143347;--muted:#486173;--paper:#fff;--sea:#006d68;--line:#cbdcdf;--wash:#eaf7f6}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1e2b;--ink:#ecf8ff;--muted:#b3cbd6;--paper:#132e3c;--sea:#8cdccf;--line:#36566b;--wash:#193c46}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:#11374a;color:#fff}
+header div,main{width:min(1040px,93%);margin:auto}
+header div,.bar,.filters,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header div{padding:16px 0}
+header b{font-size:20px;letter-spacing:-.03em}
+header a{margin-left:auto;color:#c5f6ee}
+main{padding:24px 0 52px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,5vw,36px);letter-spacing:-.04em}
+h2{font-size:21px}
+p,small,summary{color:var(--muted)}
+small{display:block;font-size:14px}
+section,details{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
+.block,summary{padding:18px 22px}
+summary{cursor:pointer;font-weight:600}
+input,select,button,#download{border:1px solid var(--line);border-radius:10px;font:inherit;color:inherit;background:var(--paper);padding:9px 13px;max-width:100%}
+input{flex:1;min-width:0}
+button,#download{cursor:pointer;font-size:15px;font-weight:600}
+#download,button[aria-pressed=true]{color:var(--paper);background:var(--sea);border-color:var(--sea);text-decoration:none}
+button:hover{border-color:var(--sea)}
+select{font-weight:600}
+.bar{justify-content:space-between;margin:20px 0 6px}
+nav,.filters{gap:8px;margin-top:14px}
+#counts{background:var(--wash);padding:10px 22px;color:var(--sea)}
+.row{display:grid;grid-template-columns:1.15fr 1.4fr 1fr;gap:14px;border-top:1px solid var(--line);padding:13px 22px;align-items:center;overflow-wrap:anywhere}
+code{font:600 15px/1.5 ui-monospace,monospace}
+.mark{font-size:14px;font-weight:600;color:var(--sea)}
+#note,#features,#summary{margin-top:6px;overflow-wrap:anywhere}
+#programList .row{grid-template-columns:1fr 1fr 1fr}
+footer{padding-top:16px;max-width:86ch}
+@media(max-width:680px){
+  .row,#programList .row{grid-template-columns:1fr;gap:4px;padding:12px 15px}
+  .block,summary{padding:14px 15px}
+  nav{gap:6px}
+  button{font-size:14px;padding:8px}
+  input,#download,#pick{width:100%;text-align:center}
+}
+</style>
+</head>
+<body>
+<header><div><b>HolaBrain</b><a href="report.json" download>Отчёт JSON</a></div></header>
+<main>
+<h1>Конфигурация Home Assistant</h1>
+<p id="summary"></p>
+<section class="block">
+<h2>Профиль прибора</h2>
+<div class="bar"><select id="pick" aria-label="Выбрать профиль"></select>
+<a id="download" download>Скачать профиль HA</a></div>
+<p id="note"></p>
+<small id="features"></small>
+<small id="learning"></small>
+</section>
+<details id="programs">
+<summary>Программы плагина и облачные коды</summary>
+<p class="block">Общий пакет может описывать несколько моделей. Совпадение кодов не подтверждает возможность запуска.</p>
+<div id="programList"></div>
+</details>
+<section>
+<div class="block">
+<h2>Решения по полям</h2>
+<nav aria-label="Отбор полей"></nav>
+<div class="filters"><input id="query" type="search" placeholder="Поиск по названию или ключу" aria-label="Поиск по полям"></div>
+</div>
+<p id="counts" aria-live="polite"></p>
+<div id="list"></div>
+</section>
+<footer><p>Проверьте выбранный файл перед установкой. Скопируйте только нужные файлы из <code>holabrain_profiles/</code> в одноимённую папку внутри <code>config</code> и перезагрузите интеграцию. Для каждой комбинации модели, подтипа и протокола оставьте один файл. Сущность появится после получения значения от прибора.</p></footer>
+</main>
+<script type="application/json" id="data">@@REPORT@@</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {totals,models}=JSON.parse($("data").textContent);
+const join=xs=>xs.filter(x=>x!=null && x!=="").join(" · ");
+const add=(el,tag,text,cls)=>{
+  const child=document.createElement(tag);
+  if(cls) child.className=cls;
+  if(text!=null) child.textContent=text;
+  el.append(child);
+  return child;
+};
+const decisions={
+  reading:"Чтение",control:"Управление",builtin:"Использует интеграция",
+  conflict:"Конфликт данных",unobserved:"Нет наблюдений",codec:"Поле кодека",
+  excluded:"Служебное поле",no_model:"Нет модели",command_only:"Только в командах"
+};
+const groups={ready:"В профиль",builtin:"Встроенные",rest:"Вне профиля",all:"Все"};
+const group=d=>["reading","control"].includes(d)?"ready":d==="builtin"?"builtin":"rest";
+let fields=[],filter;
+$("summary").textContent=join(["Профилей "+totals.models,"Файлов HA "+totals.manifests,
+  "Датчиков "+totals.readings,"Элементов управления "+totals.controls]);
+models.forEach(({device:d},i)=>{
+  add($("pick"),"option",join([d.type,d.model||"Без модели",d.subtype&&"Подтип "+d.subtype,
+    d.protocol!=null?"Протокол "+d.protocol:null])).value=i;
+});
+function show(){
+  const q=$("query").value.trim().toLowerCase();
+  const list=$("list");
+  list.replaceChildren();
+  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-pressed",String(filter===b.value)));
+  for(const [key,f] of fields){
+    if(filter!=="all" && group(f.decision)!==filter) continue;
+    if(!join([key,f.name,f.platform,f.unit,...f.sources]).toLowerCase().includes(q)) continue;
+    const row=add(list,"div",null,"row"), title=add(row,"div");
+    add(title,"code",key);
+    add(title,"small",f.name);
+    const info=add(row,"div");
+    add(info,"span",join([decisions[f.decision],f.platform,f.unit]),"mark");
+    if(f.labels) add(info,"small",Object.values(f.labels).join(", "));
+    add(row,"small",f.sources.join(", "));
+  }
+  $("counts").textContent="Показано "+list.childElementCount+" из "+fields.length;
+}
+function select(){
+  const model=models[Number($("pick").value)];
+  const file=$("download");
+  file.hidden=!model.file;
+  if(model.file) file.href="holabrain_profiles/"+model.file;
+  else file.removeAttribute("href");
+  $("note").textContent=join([{model:"Пакет модели",type:"Пакет категории",profile:"Готовый профиль",
+    diagnostics:"Только диагностика"}[model.source],model.file?"Проверено загрузчиком HA":"Нет дополнений для установки",
+    ...model.warnings]);
+  $("features").textContent=model.features.length?"Возможности облака · "+model.features.join(", "):"";
+  const l=model.learning;
+  $("learning").textContent=l?join(["Журналов "+l.sessions,"HTTP "+(l.frames.http||0),"SSE "+(l.frames.sse||0)]):"";
+  const programs=$("programList");
+  programs.replaceChildren();
+  for(const [key,codes] of Object.entries(model.programs)){
+    for(const [code,item] of Object.entries(codes)){
+      const row=add(programs,"div",null,"row");
+      add(row,"code",key+" · "+code);
+      add(row,"div",item.titles.join(" / ")||"Нет подписи");
+      add(row,"small",item.cloud.length?"Облако · "+item.cloud.join(" / "):"Нет привязки к облачному коду");
+    }
+  }
+  $("programs").hidden=!programs.childElementCount;
+  fields=Object.entries(model.fields);
+  filter=model.file?"ready":"all";
+  $("query").value="";
+  const nav=document.querySelector("nav");
+  nav.replaceChildren();
+  for(const [k,title] of Object.entries(groups)){
+    const count=fields.filter(([,f])=>k==="all"||group(f.decision)===k).length;
+    if(!count) continue;
+    const button=add(nav,"button",title+" · "+count);
+    button.value=k;
+    button.onclick=()=>{filter=k;show()};
+  }
+  show();
+}
+$("pick").onchange=select;
+$("query").oninput=show;
+select();
+</script>
+</body></html>

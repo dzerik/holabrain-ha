@@ -618,6 +618,9 @@ enforces that it never imports Home Assistant.
 
 To investigate another model, [generate a device profile](docs/device-profiles.md)
 from offline evidence, compare it with the registry and export a Lovelace card.
+The [configuration generator](docs/profile-generation.md) can also match a
+collection of plugin profiles to an HA account export and package just the
+additional observed entities for each model.
 
 ```bash
 pip install -r requirements_test.txt

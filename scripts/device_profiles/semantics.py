@@ -125,14 +125,52 @@ def _confirmed(key: str, prop: dict, exchanges: list, guards: dict) -> bool:
     return seen == domain
 
 
+def check_readings(profile: dict, values: dict[str, list]) -> None:
+    """Check declarative plugin metadata before discarding the private status samples."""
+    for key, observed in values.items():
+        prop = profile["properties"][key]
+        hint = prop.get("inference", {}).get("definition", {})
+        if (
+            prop["platform"] != "sensor"
+            or not observed
+            or not hint
+            or hint.get("ambiguous")
+            or prop["options"]
+            or prop["unit"]
+            or any(s["kind"] == "trace" for s in prop["sources"])
+        ):
+            continue
+        options = hint.get("options")
+        if hint.get("type") == "enum" and isinstance(options, dict) and options:
+            if (
+                len(options) <= 256
+                and all(str(v) in options for v in observed)
+                and all(
+                    isinstance(v, str) and v.isprintable() and 0 < len(v) <= 128
+                    for v in [*options, *options.values()]
+                )
+                and len(set(options.values())) == len(options)
+            ):
+                prop["checked_definition"] = "labels"
+        elif hint.get("unit") and (
+            hint.get("type") in {"integer", "number"} or hint.get("format") == "stringNumber"
+        ):
+            numeric = {
+                "type": "integer" if hint.get("type") == "integer" else "number",
+                "range": None,
+            }
+            if all(_accepts(numeric, v) for v in observed):
+                prop["checked_definition"] = "unit"
+
+
 def resolve(
     p: Profile,
     samples: list[dict],
     trace: dict | None = None,
     *,
     journal_values: dict[str, list] | None = None,
-) -> None:
-    """Apply a model-bound observation set. Never retain original status values or IDs."""
+) -> dict[str, list]:
+    """Apply a model-bound observation set. Return transient samples for metadata checks."""
     trace = trace or {}
     device = p.data["device"]
     if trace:
@@ -169,7 +207,7 @@ def resolve(
     ):
         definitions = {**definitions, "mode": {"options": options}}
         p.note("mode", "cloud", "modelValue", level="described")
-    for key in definitions:
+    for key in trace.get("definitions", {}):
         p.note(key, "trace", "definition", level="described")
     for key, prop in p.data["properties"].items():
         definition = definitions.get(key, {}) if valid_key(key) else {}
@@ -202,3 +240,4 @@ def resolve(
                 "integer": "number",
             }[prop["type"]]
             p.command("confirmed", [key], "trace", "direct, one field", list(guards))
+    return values
