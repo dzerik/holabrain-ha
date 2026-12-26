@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Analyze recorded cycles, phase durations, temperature changes and observed transitions using local HA history.
 - Generate model-scoped Lovelace cards and interactive offline previews with live HA entity binding, cycle actions, program options and control guards.
 - Generate model-specific HA configuration from account diagnostics and local profiles, review excluded fields and display checked sensor labels.
 - Learn read-only appliance fields and review HTTP/SSE correlations from local HA journals.
