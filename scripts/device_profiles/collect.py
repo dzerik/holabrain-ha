@@ -140,12 +140,22 @@ def add_probe(p: Profile, probe: dict) -> None:
         key = finding["key"]
         source = engine + "_probe"
         access = finding["access"]
+        wire = codec or (probe.get("format") == "webpack" and access == "write")
         loc = f"{engine} · {probe['sha256'][:12]}"
+        detail = finding.get("evidence", "")
+        if re.fullmatch(
+            r"(metro|webpack|script)( module [0-9]+)? @byte [0-9]+ \(synthetic\)", detail
+        ):
+            loc += " · " + detail
+        if codec:
+            changed = finding.get("group", {}).get("variation", {}).get("changed", [])
+            if changed and all(type(i) is int for i in changed):
+                loc += " · bytes " + ", ".join(map(str, changed))
         if (
-            p.note(key, source, loc, level="reproduced", access=access, codec=codec)
+            p.note(key, source, loc, level="reproduced", access=access, codec=wire)
             and access == "write"
         ):
-            prefix = "lua." if codec else ""
+            prefix = "lua." if wire else ""
             p.command(
                 "experiment",
                 [prefix + key],

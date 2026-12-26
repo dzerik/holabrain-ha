@@ -1,0 +1,131 @@
+"""Compile profiles from local artifacts. Inference runs before any HA comparison."""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+from .collect import add_cloud, add_plugins, add_probe, snapshots
+from .model import Profile, device_id, read_json, validate, write_json
+from .semantics import resolve
+
+
+def _identity(args, trace: dict, diagnostics: list) -> dict:
+    src = trace.get("device", {})
+    kind = args.type or src.get("type")
+    model = args.model or src.get("model")
+    for folder in (args.plugin, args.graph):
+        if not folder:
+            continue
+        name = folder.name if folder.is_dir() else folder.parent.name
+        match = re.fullmatch(r"(0x[0-9a-fA-F]{2})(?:_([a-zA-Z0-9]{8}))?", name)
+        if match:
+            if (kind and kind.lower() != match[1].lower()) or (
+                model and match[2] and model != match[2]
+            ):
+                raise ValueError("Selected package identity mismatch")
+            kind = match[1]
+            model = model or match[2]
+    if diagnostics:
+        body = diagnostics[0].get("data", diagnostics[0])
+        records = body["devices"].values() if "devices" in body else [body]
+        rows = [
+            r
+            for r in records
+            if (not kind or r.get("device_type") == kind) and (not model or r.get("model") == model)
+        ]
+        if len(rows) == 1:
+            kind = kind or rows[0].get("device_type")
+            model = model or rows[0].get("model")
+    return device_id(
+        kind,
+        model,
+        args.subtype or src.get("subtype"),
+        args.protocol if args.protocol is not None else src.get("protocol"),
+    )
+
+
+def compile_profile(args: argparse.Namespace) -> dict:
+    trace = read_json(args.trace) if args.trace else {}
+    diagnostics = [read_json(path) for path in args.diagnostics]
+    p = Profile(_identity(args, trace, diagnostics))
+    if not any((diagnostics, trace, args.plugin, args.graph, args.cloud, args.codec)):
+        raise ValueError("Supply at least one source of evidence")
+    add_plugins(p, args.plugin, args.codec, args.graph)
+    samples = [s for data in diagnostics for s in snapshots(p, data)]
+    for path in args.cloud:
+        add_cloud(p, read_json(path))
+    reports = [read_json(path) for path in args.probe]
+    if args.probe_js:
+        from .js_probe import probe as js_probe
+
+        path = args.plugin
+        if not path:
+            raise ValueError("--probe-js requires --plugin")
+        if path.is_dir():
+            path = next(path.glob("T*/weex.js"), path / "index.android.bundle")
+        from .js_probe import ProbeError as JsError
+
+        try:
+            reports.append(js_probe(path))
+        except JsError as exc:
+            raise ValueError(str(exc)) from exc
+    if args.lua_engine:
+        from .lua_probe import probe as lua_probe
+
+        if not args.codec:
+            raise ValueError("--lua-engine requires --codec")
+        from .lua_probe import ProbeError as LuaError
+
+        try:
+            reports.extend(lua_probe(path, args.lua_engine) for path in args.codec)
+        except LuaError as exc:
+            raise ValueError(str(exc)) from exc
+    for result in reports:
+        add_probe(p, result)
+        if result.get("failed_runs") or result.get("truncated"):
+            p.data["warnings"].append(f"{result['engine']}: incomplete experiment")
+    resolve(p, samples, trace)
+    validate(p.data)
+    return p.data
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    build = commands.add_parser("build", help="Infer a data-only appliance profile")
+    for key in ("type", "model", "subtype"):
+        build.add_argument("--" + key)
+    build.add_argument("--protocol", type=int)
+    for key in ("plugin", "graph", "trace", "lua-engine"):
+        build.add_argument("--" + key, type=Path)
+    for key in ("codec", "diagnostics", "cloud", "probe"):
+        build.add_argument("--" + key, type=Path, action="append", default=[])
+    build.add_argument("--probe-js", action="store_true", help="Opt into isolated JS experiments")
+    build.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.out.exists():
+            raise ValueError("Choose a new output directory")
+        profile = compile_profile(args)
+        args.out.mkdir(parents=True)
+        write_json(args.out / "profile.json", profile)
+        print(
+            f"{args.out}: {len(profile['properties'])} properties, "
+            f"{len(profile['commands'])} command groups"
+        )
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RuntimeError,
+        StopIteration,
+    ) as exc:
+        parser.error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
