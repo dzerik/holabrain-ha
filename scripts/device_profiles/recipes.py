@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from .domains import _literal
 from .model import valid_key
+from .semantics import _domain
 
 
 def _weex(command: dict) -> dict:
@@ -106,6 +107,7 @@ def recipes(profile: dict) -> list[dict]:
                     "parameters": fields,
                     "unresolved": [],
                     "when": profile["properties"][fields[0]]["when"],
+                    "codes": sorted(_domain(profile["properties"][fields[0]])),
                 }
             )
     return result

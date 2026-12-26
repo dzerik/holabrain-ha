@@ -19,6 +19,11 @@ Open `build/demo/index.html`. The example exercises sensors, a binary sensor, a
 number, a switch and a select. Its evidence and IDs are fictional. Never install
 the example on a device.
 
+Open the [offline simulator](profile-simulator.md) to review inferred domains,
+cross-channel links, derived values and command templates. Use a package with
+local transitions for step-by-step replay. The synthetic trace above demonstrates
+direct controls only.
+
 ## Collect evidence
 
 Use an unpacked React Native or Weex package, local Lua codecs, existing

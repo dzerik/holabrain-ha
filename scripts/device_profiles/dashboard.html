@@ -84,8 +84,26 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
 .access {color:var(--sea); text-align:right}
 @media (max-width:570px) {.access {text-align:left}}
 #jump {display:none}
+#lab {grid-template-columns: minmax(0,1fr) minmax(0,1.15fr)}
+#lab section {padding:22px}
+#lab .tools {padding:0; flex-wrap:wrap; margin:14px 0}
+#lab label {margin:14px 0 6px}
+#lab select,#lab input {width:100%}
+#lab h2:not(:first-child) {margin-top:22px}
+#lab h2 + p {margin-top:6px}
+#lab pre {overflow:auto; padding:16px; border-radius:12px; font-size:14px; background:var(--bar); color:#d8f3ed}
+#lab .fields {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); gap:0 12px; padding:0}
+#lab .sheet {padding:14px 16px; margin:14px 0; border-radius:12px; background:var(--wash)}
+#lab .sheet:empty,#lab ul:empty,#lab .fields:empty {display:none}
+#lab ul {padding-left:22px; font-size:14px}
+#lab .sheet strong {display:block; font-size:20px; color:var(--sea)}
+#lab .sheet code {margin:5px 0}
+#lab #log {padding-left:24px; font-size:14px; max-height:310px; overflow:auto}
+#lab #log li {padding:7px 0; border-bottom:1px solid var(--line)}
+#lab summary {font-weight:600; color:var(--sea)}
+#lab #move {flex-grow:1}
 @media (max-width:880px) {
-  .layout {grid-template-columns:1fr; gap:16px}
+  .layout,#lab {grid-template-columns:1fr; gap:16px}
   aside {position:static; max-height:none}
   #jump {display:block; color:var(--sea); font-size:14px; margin:0 0 12px}
   .title {margin:20px 0 14px}
@@ -98,6 +116,9 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
   #search {flex-basis:100%}
   #filter,nav {width:100%}
   nav button {flex:1; padding-inline:5px}
+  nav button svg {display:none}
+  nav button {font-size:clamp(11px,3.3vw,14px)}
+  #lab section {padding:16px}
   article .row {grid-template-columns:34px 1fr; row-gap:8px}
   article .row>*:last-child {grid-column:2}
   header span {font-size:12px}
@@ -126,10 +147,14 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20v-7m8 7V4m8 16V9" stroke-width="3"/></svg>
         Исследование
       </button>
+      <button id="simulate">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>
+        Симулятор
+      </button>
     </nav>
   </div>
   <a id="jump" href="#panel"></a>
-  <div class="layout">
+  <div id="catalog" class="layout">
     <section aria-label="Функции устройства">
       <div class="tools">
         <input id="search" type="search" aria-label="Поиск функций и команд" placeholder="Название, ключ или источник">
@@ -175,10 +200,49 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
       </div>
     </aside>
   </div>
+  <div id="lab" class="layout" hidden>
+    <section>
+      <h2>Состояние</h2>
+      <p>Локальная модель интерфейса. Шаги не отправляются прибору. Значения для проверки задаются вручную.</p>
+      <label for="phase">Начальная точка</label>
+      <select id="phase"></select>
+      <div id="phaseInfo" class="sheet" aria-live="polite"></div>
+      <h2>Условия и показания</h2>
+      <p id="factsGuide">Пустое поле означает, что значение неизвестно.</p>
+      <div id="facts" class="fields"></div>
+      <div class="tools">
+        <button id="example">Заполнить пример</button>
+        <button id="classify">Определить состояние</button>
+      </div>
+      <p id="classified" role="status"></p>
+      <div class="sheet" id="computed"></div>
+    </section>
+    <section>
+      <h2>Действие</h2>
+      <p id="labSummary"></p>
+      <label for="action">Переход или шаблон</label>
+      <select id="action"></select>
+      <div id="params" class="fields"></div>
+      <div id="alternatives" class="sheet"></div>
+      <h2>Предпросмотр команды</h2>
+      <p id="scope"></p>
+      <pre id="body"></pre>
+      <ul class="warn" id="blocks" role="status"></ul>
+      <div class="tools">
+        <button class="primary" id="move">Сделать шаг</button>
+        <button id="undo">Назад</button>
+        <button id="reset">Сбросить</button>
+      </div>
+      <h2>История шагов</h2>
+      <p id="logHint">Здесь будет показан порядок смены состояний и формирования команд.</p>
+      <ol id="log"></ol>
+    </section>
+  </div>
 </main>
 <script type="application/json" id="profile">@@PROFILE@@</script>
 <script>
 "use strict";
+@@ENGINE@@
 const $ = id => document.getElementById(id);
 const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings, links, formulas, recipes} =
   JSON.parse($("profile").textContent);
@@ -355,10 +419,13 @@ function update() {
   $("json").value = invalid ? "" : JSON.stringify({...template, cards:cards.length ? cards : [hint]}, null, 2) + "\n";
 }
 
-function mode(research) {
+function mode(research, simulation = false) {
+  $("lab").hidden = !simulation;
+  $("catalog").hidden = $("jump").hidden = simulation;
+  $("simulate").setAttribute("aria-pressed", String(simulation));
   studying = research;
-  $("card").setAttribute("aria-pressed", String(!studying));
-  $("study").setAttribute("aria-pressed", String(studying));
+  $("card").setAttribute("aria-pressed", String(!studying && !simulation));
+  $("study").setAttribute("aria-pressed", String(studying && !simulation));
   $("builder").hidden = studying;
   $("research").hidden = !studying;
   $("manualLabel").hidden = studying || !amount(manual);
@@ -440,8 +507,9 @@ for (const command of commands) {
   add(details, "p", join([command.source, command.evidence]));
 }
 fields.forEach(showField);
+@@CONTROLS@@
 update();
-mode(!fields.some(f => f.platform || f.entity));
+mode(!fields.some(f => f.platform || f.entity), location.hash === "#simulator");
 </script>
 </body>
 </html>

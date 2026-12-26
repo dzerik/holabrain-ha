@@ -110,14 +110,17 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
         "warnings": profile.get("warnings", []),
         "axes": axes,
         "rules": [
-            {k: rule.get(k) for k in ("target", "guard", "kind")}
+            {k: rule.get(k) for k in ("target", "guard", "kind", "predicate")}
             for rule in behavior.get("rules", [])
             if isinstance(rule, dict) and rule.get("target")
         ],
         "transitions": [
-            {k: t.get(k) for k in ("source", "target", "event", "guard", "kind")}
+            {
+                k: t.get(k)
+                for k in ("source", "target", "event", "guard", "kind", "checks", "order", "writes")
+            }
             for t in behavior.get("transitions", [])
-            if isinstance(t, dict) and t.get("event")
+            if isinstance(t, dict)
         ],
         "commands": [
             {k: c.get(k) for k in ("action", "fields", "source", "requires", "evidence")}
@@ -127,7 +130,14 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
     }
     # The HTML tokenizer still recognizes </script> inside application/json.
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
-    html = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
+    here = Path(__file__).parent
+    html = (here / "dashboard.html").read_text(encoding="utf-8")
+    # Bundle only our own interpreter. Keep plugin input inside the escaped JSON block.
+    engine = (here.parent / "plugin_fsm/simulator.mjs").read_text(encoding="utf-8")
+    engine += (here / "offline.mjs").read_text(encoding="utf-8")
+    engine = re.sub(r"^import .*?;$", "", engine, flags=re.MULTILINE)
+    html = html.replace("@@ENGINE@@", engine.replace("export function ", "function "))
+    html = html.replace("@@CONTROLS@@", (here / "controls.js").read_text(encoding="utf-8"))
     (out / "index.html").write_text(html.replace("@@PROFILE@@", payload), encoding="utf-8")
     (out / "card.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

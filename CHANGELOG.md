@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Simulate local transitions, interlocks and command previews in the offline dashboard and replay saved scenarios with Node.js.
 - Preserve action-specific payloads and conditional arguments, with bounded numeric expressions for derived readings.
 - Compare status, cloud and codec fields, including ambiguous matches and disagreements in paired samples.
 - Inspect typed values, ranges, units and direction-specific codec mappings without granting write access.
