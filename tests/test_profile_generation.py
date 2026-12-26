@@ -206,6 +206,8 @@ async def test_generated_sensor_labels_fall_back_to_unknown_wire_codes(
     assert await setup_integration()
     entity = entity_id_of("sensor", code + "_generated_phase")
     assert hass.states.get(entity).state == "running"
+    assert hass.states.get(entity).attributes["holabrain_field"] == "phase"
+    assert hass.states.get(entity).attributes["holabrain_profile"]["model"] == "TEST0001"
     coordinator = config_entry.runtime_data.coordinator
     coordinator.async_set_updated_data({code: coordinator.data[code].apply_push({"phase": "2"})})
     await hass.async_block_till_done()

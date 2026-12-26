@@ -29,6 +29,8 @@ input,select,button,#download{border:1px solid var(--line);border-radius:10px;fo
 input{flex:1;min-width:0}
 button,#download{cursor:pointer;font-size:15px;font-weight:600}
 #download,button[aria-pressed=true]{color:var(--paper);background:var(--sea);border-color:var(--sea);text-decoration:none}
+.links{margin-top:12px;display:flex;flex-wrap:wrap;gap:14px}
+.links a{color:var(--sea);text-underline-offset:4px;font-weight:600}
 button:hover{border-color:var(--sea)}
 select{font-weight:600}
 .bar{justify-content:space-between;margin:20px 0 6px}
@@ -61,6 +63,7 @@ footer{padding-top:16px;max-width:86ch}
 <p id="note"></p>
 <small id="features"></small>
 <small id="learning"></small>
+<div class="links"><a id="preview">Посмотреть карточку</a><a id="card" download>Скачать карточку Lovelace</a></div>
 </section>
 <details id="programs">
 <summary>Программы плагина и облачные коды</summary>
@@ -125,6 +128,11 @@ function show(){
 }
 function select(){
   const model=models[Number($("pick").value)];
+  for(const id of ["card","preview"]){
+    $(id).hidden=!model[id];
+    if(model[id]) $(id).href="cards/"+model[id];
+    else $(id).removeAttribute("href");
+  }
   const file=$("download");
   file.hidden=!model.file;
   if(model.file) file.href="holabrain_profiles/"+model.file;

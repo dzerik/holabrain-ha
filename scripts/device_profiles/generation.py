@@ -12,6 +12,7 @@ from custom_components.holabrain.generated import GeneratedProfiles
 from custom_components.holabrain.generic import HIDDEN_LIFETIME_COUNTERS, generic_status_keys
 from custom_components.holabrain.registry import get_category, referenced_keys
 
+from .cards import export_card
 from .collect import snapshots
 from .interface import captions
 from .journal import journal_target, learn
@@ -205,18 +206,18 @@ def _package(profile: dict, folder: Path, locale: str | None) -> dict:
             entry["platform"] = spec["platform"]
             decision = "reading" if spec["platform"] in _READINGS else "control"
         entry["decision"] = decision
-    name = None
-    if accepted:
-        kind, model, subtype, protocol = _scope(device)
-        name = (
-            f"{kind}-{model}-s{subtype or ''}-p{protocol if protocol is not None else 'any'}.json"
-        )
+    kind, model, subtype, protocol = _scope(device)
+    stem = f"{kind}-{model}-s{subtype or ''}-p{protocol if protocol is not None else 'any'}"
+    name = stem + ".json" if accepted else None
+    if name:
         write_json(folder / name, manifest)
     row = {"device": device, "file": name, "fields": fields, "warnings": profile["warnings"]}
     row["programs"] = programs
     row["features"] = profile["capabilities"].get("features", [])
     if learning := profile.get("learning"):
         row["learning"] = {k: learning[k] for k in ("sessions", "frames", "dropped", "outcomes")}
+    if model and not mismatch and (accepted or category):
+        export_card(folder.parent / "cards", stem, row, accepted)
     return row
 
 

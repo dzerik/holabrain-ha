@@ -107,6 +107,7 @@ class _ConsumptionSensor(HolabrainEntity, SensorEntity):
             return costs.get(f"{self.metric.key}_cost")
 
         result: dict[str, object] = {
+            **super().extra_state_attributes,
             "history_period": "day" if self._period == PERIOD_MONTH else "month",
             "history_unit": self.metric.unit,
             "history": [{"date": key, "value": value} for key, value in series],

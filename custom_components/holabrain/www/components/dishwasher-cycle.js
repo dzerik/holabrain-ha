@@ -13,7 +13,7 @@ function cycleStatus({available, power, fault, delayActive, stage, running}) {
   return stage && stage !== "idle" ? "uncertain" : "standby";
 }
 
-function confirmedStages(stage, plan, options) {
+export function confirmedStages(stage, plan, options) {
   // Enum options describe the appliance vocabulary. Only a live plan gives order.
   if (!stage || !Array.isArray(plan) || !plan.includes(stage)) return [];
   const allowed = Array.isArray(options) ? options : DEFAULT_STAGES;

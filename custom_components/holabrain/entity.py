@@ -50,15 +50,19 @@ class DeviceGateContext:
     def program_allows(self, flag: str, exclusion_param: str | None) -> bool:
         return self._allows is None or self._allows(flag, exclusion_param)
 
-    def check_writable(self, gates: Gates = NO_GATES) -> None:
+    def blocked_reason(self, gates: Gates = NO_GATES) -> str | None:
         """Check the ordered category guard before control-specific blocks."""
         category = get_category(self.coordinator.devices[self.code].device_type)
         guard = category.guard if category is not None else ()
         for block in (*guard, *gates.blocks):
             if block.reason not in gates.exempt and holds_or(block.when, self, default=False):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN, translation_key=block.reason
-                )
+                return block.reason
+        return None
+
+    def check_writable(self, gates: Gates = NO_GATES) -> None:
+        """Always recheck in HA, regardless of the last state seen by a card."""
+        if reason := self.blocked_reason(gates):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=reason)
 
 
 class HolabrainEntity(CoordinatorEntity[HolabrainCoordinator]):
@@ -117,6 +121,21 @@ class HolabrainEntity(CoordinatorEntity[HolabrainCoordinator]):
     @property
     def _gate_context(self) -> DeviceGateContext:
         return DeviceGateContext(self.coordinator, self._thing_code, self._program_allows)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose a stable role after entity renames and the current declarative gate."""
+        attrs = {}
+        if self.translation_key:
+            attrs["holabrain_role"] = self.translation_key
+        if (
+            self.entity_id
+            and self.entity_id.partition(".")[0] in {"switch", "button", "number", "select"}
+            and self._thing_code in self.coordinator.devices
+            and (reason := self._gate_context.blocked_reason(self._gates))
+        ):
+            attrs["holabrain_blocked"] = reason
+        return attrs
 
     @property
     def _is_meaningful(self) -> bool:

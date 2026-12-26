@@ -187,7 +187,7 @@ class HolabrainDishwasherProgram(_DishwasherEntity, SelectEntity):
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         """Only publish estimates for choices the appliance already advertises."""
-        attributes: dict[str, object] = {}
+        attributes: dict[str, object] = super().extra_state_attributes
         if self._supports_delay:
             attributes["delay_supported"] = True
             active = self.coordinator.machine_state(self._thing_code) == "delay"

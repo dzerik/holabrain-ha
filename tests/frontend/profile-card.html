@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Profile card integration checks</title></head>
+<body>
+<script type="module">
+import "../../custom_components/holabrain/www/holabrain-card.js";
+
+function assert(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+window.runProfileCardChecks = async function () {
+  const scope={type:"0xE1",model:"TEST0001",protocol:1,subtype:null};
+  const config={type:"custom:holabrain-card",profile:{schema:1,device:scope,fields:{level:"sensor"}}};
+  const calls=[];
+  const hass={language:"en",states:{},devices:{},entities:{},callService:async(...a)=>calls.push(a)};
+  for(const id of ["one","two","another"]) {
+    hass.devices[id]={id,model:scope.model,name:id};
+    const identity=id==="another"?{...scope,protocol:2}:scope;
+    function entity(local,role,state,attrs={},hidden=false) {
+      const entity_id=local+"_"+id;
+      hass.entities[entity_id]={platform:"holabrain",device_id:id,entity_id,hidden_by:hidden?"user":null};
+      hass.states[entity_id]={entity_id,state,attributes:{holabrain_role:role,...attrs}};
+    }
+    entity("sensor.reply","command_status","idle",{holabrain_profile:identity,holabrain_state:"standby"});
+    entity("switch.renamed","power","on");
+    entity("button.run","start_cycle","unknown");
+    entity("sensor.temperature",null,"7",{holabrain_profile:identity,holabrain_field:"level"});
+    entity("switch.hidden","extra","off",{},true);
+    entity("select.choice","program_select","eco",{options:["eco","rapid"]});
+  }
+  const card=document.createElement("holabrain-card");
+  card.setConfig(config);
+  card.hass=hass;
+  document.body.append(card);
+  await card.updateComplete;
+  const view=card.shadowRoot.querySelector("holabrain-profile-view");
+  await view.updateComplete;
+  const root=view.shadowRoot;
+  assert(!root.querySelector("button") && root.textContent.includes("Several"),"No implicit choice");
+  const editor=card.constructor.getConfigElement();
+  editor.setConfig(config);
+  editor.hass=hass;
+  document.body.append(editor);
+  await editor.updateComplete;
+  const pick=editor.shadowRoot.querySelector("select");
+  assert(pick.options.length===3,"Editor excludes other protocol");
+  editor.addEventListener("config-changed",e=>card.setConfig(e.detail.config));
+  pick.value="two";
+  pick.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  await view.updateComplete;
+  assert(root.querySelector("h2").textContent==="two","Explicit device binding");
+  assert(!root.querySelector("[role=switch]"),"Hidden controls filtered");
+  const select=root.querySelector("select");
+  select.value="rapid";
+  select.dispatchEvent(new Event("change"));
+  await view.updateComplete;
+  assert(calls[0][2].entity_id==="select.choice_two" && calls[0][2].option==="rapid","HA target");
+  assert(select.value==="eco","Wait for actual HA state");
+  const publish=async()=>{
+    card.hass={...hass,states:{...hass.states}};
+    await card.updateComplete;
+    await view.updateComplete;
+  };
+  hass.states["select.choice_two"]={...hass.states["select.choice_two"],state:"rapid"};
+  await publish();
+  assert(select.value==="rapid","Displayed program follows HA");
+  const start=root.querySelector('[data-action="start"]');
+  start.click();start.click();
+  await view.updateComplete;
+  assert(calls.length===2 && calls[1][0]==="button" && calls[1][1]==="press" &&
+    calls[1][2].entity_id==="button.run_two","One request while pending");
+  const button=hass.states["button.run_two"];
+  hass.states["button.run_two"]={...button,attributes:{...button.attributes,holabrain_blocked:"door_open"}};
+  await publish();
+  assert(start.disabled && root.textContent.includes("Door open"),"Guard reason");
+  root.querySelector('[data-action="power"]').click();
+  assert(calls.length===3 && calls[2][2].entity_id==="switch.renamed_two","Power exemption");
+  card.setConfig({...config,device:"gone"});
+  await card.updateComplete;
+  await view.updateComplete;
+  assert(!root.querySelector("button"),"Missing device never switches targets");
+  editor.remove();card.remove();
+  return "Profile-specific editor, service targets, pending actions, constraints and state changes";
+};
+</script>
+</body></html>

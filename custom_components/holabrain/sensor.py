@@ -16,6 +16,7 @@ from .aiodollin import DeviceState
 from .command_tracking import STATES as COMMAND_STATES
 from .consumption import build_consumption_entities
 from .entity import HolabrainEntity
+from .generated import profile_scope
 from .generic import build_generic_entities, build_unmapped_entities
 from .helpers import async_add_with_discovery, build_entities
 from .maintenance import build_maintenance_entities
@@ -92,8 +93,15 @@ class HolabrainCommandStatus(HolabrainEntity, SensorEntity):
         return self.coordinator.commands.status(self._thing_code)
 
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        return self.coordinator.commands.attributes(self._thing_code)
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs = {
+            **super().extra_state_attributes,
+            **self.coordinator.commands.attributes(self._thing_code),
+        }
+        if device := self.coordinator.devices.get(self._thing_code):
+            attrs["holabrain_profile"] = profile_scope(device)
+            attrs["holabrain_state"] = self.coordinator.machine_state(self._thing_code)
+        return attrs
 
 
 def _to_int(value: Any) -> int | None:

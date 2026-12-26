@@ -117,6 +117,12 @@ def _identity(device) -> tuple:
     return (device.device_type, device.model, subtype, device.thing_protocol)
 
 
+def profile_scope(device) -> dict[str, Any]:
+    """Public model metadata for Lovelace, without an account or appliance ID."""
+    kind, model, subtype, protocol = _identity(device)
+    return {"type": kind, "model": model, "subtype": subtype, "protocol": protocol}
+
+
 def _parse(raw: dict) -> tuple[tuple, dict]:
     device = raw["device"]
     kind, model, subtype, protocol = (device[k] for k in ("type", "model", "subtype", "protocol"))
@@ -209,6 +215,17 @@ class _Generated(HolabrainEntity):
         self.spec = spec
         self.identity = _identity(coordinator.devices[code])
         self._attr_name = spec["name"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        device = self.coordinator.devices.get(self._thing_code)
+        if not device or _identity(device) != self.identity:
+            return {}
+        return {
+            **super().extra_state_attributes,
+            "holabrain_profile": profile_scope(device),
+            "holabrain_field": self._key,
+        }
 
     @property
     def available(self) -> bool:

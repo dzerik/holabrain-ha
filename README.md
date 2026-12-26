@@ -514,6 +514,11 @@ device: 6f1a…       # optional device registry id; defaults to the first appli
 The assets are served by the integration itself: nothing to install separately, no build step.
 The frontend ships as plain ES modules with a vendored Lit.
 
+Starting with 0.56.0, [generate a model-specific card](docs/profile-dashboard.md)
+from HA diagnostics or a saved profile. The card binds live entities by their device
+and role, follows the reported operating state and lists only current HA options.
+Open the generated HTML to try it offline before adding the JSON to Lovelace.
+
 ## One account, one session
 
 The cloud keeps **one live session per account**. Signing in anywhere invalidates the session
