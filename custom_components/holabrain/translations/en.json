@@ -147,6 +147,10 @@
         "export": {
           "name": "Export journal",
           "description": "Export journal."
+        },
+        "include_catalog": {
+          "name": "Include cloud catalogue",
+          "description": "Include cached appliance types, models and bound device counts for the selected account. Journal exports omit this data."
         }
       }
     },
@@ -241,6 +245,21 @@
         "device_id": {
           "name": "Device",
           "description": "Select an appliance that reports energy or water use."
+        }
+      }
+    },
+    "record_maintenance": {
+      "name": "Record maintenance",
+      "description": "Save a reminder or local mark without changing the appliance.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance"
+        },
+        "action": {
+          "name": "Action"
+        },
+        "cycles": {
+          "name": "Cycles between cleanings (0 disables reminders)"
         }
       }
     }
@@ -495,6 +514,13 @@
       },
       "observed_cycles": {
         "name": "Completed cycles observed by HA"
+      },
+      "maintenance": {
+        "name": "Maintenance",
+        "state": {
+          "due": "Cleaning due",
+          "ok": "No cleaning due"
+        }
       }
     },
     "binary_sensor": {
@@ -819,6 +845,9 @@
     },
     "history_write_failed": {
       "message": "Recorder could not confirm all imported readings. Check the Recorder log and try again."
+    },
+    "invalid_maintenance": {
+      "message": "This appliance or reminder setting does not support that action."
     }
   },
   "issues": {

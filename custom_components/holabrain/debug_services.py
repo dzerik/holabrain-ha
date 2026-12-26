@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
+from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -18,6 +20,7 @@ from .const import DOMAIN
 from .debug import get_debug_manager
 from .debug_commands import build_instruction, command_schema, invalid_request
 from .redaction import redact_debug_value
+from .registry import get_category
 
 _SERVICES_READY = f"{DOMAIN}_debug_services"
 _MODEL = re.compile(r"[A-Z0-9]{8}")
@@ -70,6 +73,7 @@ _INFO_SCHEMA = vol.Schema(
         vol.Optional("generation"): str,
         vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=1000)),
         vol.Optional("export", default=False): bool,
+        vol.Optional("include_catalog", default=False): bool,
     }
 )
 _CAPTURE_SCHEMA = vol.Schema(
@@ -114,6 +118,36 @@ def _loaded_entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
     return entry
 
 
+def _catalog(entry: ConfigEntry) -> list[dict[str, Any]]:
+    """Describe types from this account's cache without probing any models."""
+    coordinator = entry.runtime_data.coordinator
+    bound = Counter(device.device_type.upper() for device in coordinator.devices.values())
+    names: dict[str, str] = {}
+    models: dict[str, set[str]] = {}
+    for raw, item in coordinator.catalog.types.items():
+        if not _DEVICE_TYPE.fullmatch(raw.strip()):
+            continue
+        code = _device_type(raw)
+        if item.name and code not in names:
+            names[code] = str(redact_debug_value(item.name[:256]))
+        models.setdefault(code, set()).update(
+            model.strip().upper() for model in item.models
+            if model.isascii() and _MODEL.fullmatch(model.strip().upper())
+        )
+    rows = []
+    for code in sorted(models):
+        spec = get_category(code)
+        rows.append({
+            "device_type": code,
+            "name": names.get(code, ""),
+            "category": spec.category if spec else None,
+            "supported": spec is not None,
+            "bound_count": bound[code.upper()],
+            "models": sorted(models[code]),
+        })
+    return rows
+
+
 def async_setup_debug_services(hass: HomeAssistant) -> None:
     """Keep diagnostic actions available even when an account is not loaded."""
     if hass.data.get(_SERVICES_READY):
@@ -150,12 +184,18 @@ def async_setup_debug_services(hass: HomeAssistant) -> None:
     )
 
     async def debug_info(call: ServiceCall) -> ServiceResponse:
-        entry_id = call.data.get("config_entry_id")
-        if entry_id is not None:
-            _loaded_entry(hass, entry_id)
-        return get_debug_manager(hass).info(
-            entry_id, **{key: value for key, value in call.data.items() if key != "config_entry_id"}
-        )
+        options = dict(call.data)
+        entry_id = options.pop("config_entry_id", None)
+        include_catalog = options.pop("include_catalog")
+        entry = _loaded_entry(hass, entry_id) if entry_id is not None else None
+        if include_catalog and entry is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="debug_entry_not_found"
+            )
+        result = get_debug_manager(hass).info(entry_id, **options)
+        if include_catalog and entry and not options["export"]:
+            result["catalog"] = _catalog(entry)
+        return result
 
     async def debug_capture(call: ServiceCall) -> ServiceResponse:
         entry = _loaded_entry(hass, call.data["config_entry_id"])

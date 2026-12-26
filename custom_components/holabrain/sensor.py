@@ -18,6 +18,7 @@ from .consumption import build_consumption_entities
 from .entity import HolabrainEntity
 from .generic import build_generic_entities, build_unmapped_entities
 from .helpers import async_add_with_discovery, build_entities
+from .maintenance import build_maintenance_entities
 from .registry import (
     TRANSFORM_OVEN_STATUS,
     TRANSFORM_REMAIN_MINUTES,
@@ -55,6 +56,7 @@ async def async_setup_entry(
                 and spec.category in CYCLE_SPECS
             ]
             + build_consumption_entities(coordinator, seen)
+            + build_maintenance_entities(coordinator, seen)
             + build_generic_entities(coordinator, seen)
             + build_unmapped_entities(coordinator, seen)
         ),

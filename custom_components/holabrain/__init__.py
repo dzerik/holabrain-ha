@@ -30,6 +30,7 @@ from .debug_services import async_setup_debug_services
 from .dishwasher_schedule import async_setup_schedule_services
 from .history import async_setup_history_services
 from .http_client import async_create_http_client
+from .maintenance import async_setup_maintenance
 from .panel import (
     async_register_panel,
     async_register_static_path,
@@ -87,6 +88,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_debug_services(hass)
     async_setup_schedule_services(hass)
     async_setup_history_services(hass)
+    async_setup_maintenance(hass)
     return True
 
 

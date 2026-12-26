@@ -49,13 +49,13 @@ in diagnostics or tests. Keep all versions local. Verify each step in isolation.
 
 ## 0.36 · Maintenance and cloud catalogue
 
-- [ ] Test missing counters, first readings, resets, sparse history, unknown
+- [x] Test missing counters, first readings, resets, sparse history, unknown
   categories, unloading and removal. Do not invent baseline refill dates.
-- [ ] Add per-appliance maintenance records and bounded cycle observations.
+- [x] Add per-appliance maintenance records and bounded cycle observations.
   Surface service actions and forecasts only for supported metrics.
   Show searchable catalogue data separately from bound appliances. Use
   `DeviceCatalog` and `CategorySpec` to distinguish native and generic support.
-- [ ] Test using synthetic appliances of different types. Run `pytest`,
+- [x] Test using synthetic appliances of different types. Run `pytest`,
   `ruff check custom_components tests scripts`, `python scripts/check_translations.py`
   and browser checks. Commit 0.36.0. Stage only tracked integration files for HA.
   Verify backup, configuration, file checksums and status after deployment.

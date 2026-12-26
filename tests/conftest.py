@@ -372,6 +372,11 @@ class FakeCloud:
             return self._dispatch("firmware", path, payload, self._query, request)
         if path == "/midea/open/business/v1/e1/index":
             return self._dispatch("wash_config", path, payload, self._query, request)
+        if path == "/midea/open/business/v1/e1/strainerDetail":
+            return self._dispatch(
+                "strainer", path, payload,
+                lambda *_: httpx.Response(200, json={"code": 0, "data": {}}), request,
+            )
         if path == "/midea/open/business/v1/e1/appointment":
             return self._dispatch(
                 "appointment", path, payload,

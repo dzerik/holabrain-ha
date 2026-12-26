@@ -147,6 +147,10 @@
         "export": {
           "name": "Jurnalni eksport qilish",
           "description": "Jurnalni eksport qilish."
+        },
+        "include_catalog": {
+          "name": "Bulut katalogini qo‘shish",
+          "description": "Saqlangan turlar, modellar va tanlangan hisobga bog‘langan qurilmalar sonini qo‘shish. Jurnal eksportiga bu ma’lumotlar kiritilmaydi."
         }
       }
     },
@@ -241,6 +245,21 @@
         "device_id": {
           "name": "Qurilma",
           "description": "Elektr energiyasi yoki suv sarfi haqida maʼlumot beradigan qurilmani tanlang."
+        }
+      }
+    },
+    "record_maintenance": {
+      "name": "Xizmat ko‘rsatishni qayd etish",
+      "description": "Jihoz sozlamalarini o‘zgartirmay, eslatma yoki qaydni Home Assistant tizimida saqlaydi.",
+      "fields": {
+        "device_id": {
+          "name": "Jihoz"
+        },
+        "action": {
+          "name": "Amal"
+        },
+        "cycles": {
+          "name": "Tozalash oralig‘idagi sikllar (0 eslatmani o‘chiradi)"
         }
       }
     }
@@ -495,6 +514,13 @@
       },
       "observed_cycles": {
         "name": "HA kuzatgan tugallangan sikllar"
+      },
+      "maintenance": {
+        "name": "Xizmat ko‘rsatish",
+        "state": {
+          "due": "Tozalash vaqti keldi",
+          "ok": "Tozalash shart emas"
+        }
       }
     },
     "binary_sensor": {
@@ -819,6 +845,9 @@
     },
     "history_write_failed": {
       "message": "Recorder barcha koʻrsatkichlar yozilganini tasdiqlamadi. Recorder jurnalini tekshiring va qayta urinib koʻring."
+    },
+    "invalid_maintenance": {
+      "message": "Jihoz amalni qo‘llashini va eslatma oralig‘ini tekshiring."
     }
   },
   "issues": {

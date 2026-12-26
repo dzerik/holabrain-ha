@@ -119,6 +119,9 @@
       },
       "observed_cycles": {
         "default": "mdi:counter"
+      },
+      "maintenance": {
+        "default": "mdi:wrench-clock"
       }
     },
     "switch": {
@@ -199,6 +202,9 @@
     },
     "import_consumption_history": {
       "service": "mdi:database-import"
+    },
+    "record_maintenance": {
+      "service": "mdi:wrench-clock"
     }
   }
 }

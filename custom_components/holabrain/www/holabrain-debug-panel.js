@@ -14,6 +14,7 @@ class HolabrainDebugPanel extends LitElement {
     const state = ["_draft", "_details", "_view", "_entries", "_entry", "_info", "_events", "_busy", "_error", "_pollError",
       "_deviceRef", "_search", "_transport", "_direction", "_level", "_paused", "_duration",
       "_topicChoice", "_customTopic", "_payload", "_format", "_qos", "_retain",
+      "_catalog", "_catalogOpen", "_catalogFilter",
       "_profileRef", "_model", "_modelType", "_modelResult", "_publishResult", "_snapshot", "_expanded", "_openedModel"];
     return { hass: {type: Object}, ...Object.fromEntries(state.map(key => [key, {state: true}])) };
   }
@@ -26,6 +27,7 @@ class HolabrainDebugPanel extends LitElement {
       _level: "", _paused: false, _duration: 15, _topicChoice: "", _customTopic: "",
       _payload: "{}", _format: "json", _qos: 0, _retain: false, _model: "", _modelType: "0xE1",
       _modelResult: null, _publishResult: null, _snapshot: null, _expanded: {}, _openedModel: "",
+      _catalog: null, _catalogOpen: false, _catalogFilter: "",
       _context: 0, _captureRevision: 0, _cursor: 0, _generation: null, _timer: null, _readContext: null,
       _lastRead: -Infinity, _running: false,
     });
@@ -79,6 +81,10 @@ class HolabrainDebugPanel extends LitElement {
       .profile-heading h2 { margin:0; }
       .profile-heading button { min-height:36px; max-width:100%; }
       .profile .help { max-width:none; }
+      .profile .catalog { margin-top:14px; }
+      .catalog .row { align-items:end; }
+      .catalog summary { font-weight:500; }
+      .catalog .meta { margin:12px 0 4px; overflow-wrap:anywhere; }
       .profile .cycle { display:grid; grid-template-columns:minmax(8em,1fr) 3fr; gap:4px 16px;
         padding:10px 0; border-top:1px solid var(--divider-color,#ddd); overflow-wrap:anywhere; }
       .cycle-line { display:grid; grid-template-columns:minmax(6em,2fr) 1fr 1fr;
@@ -230,6 +236,10 @@ class HolabrainDebugPanel extends LitElement {
     try {
       const data = entry ? {config_entry_id:entry, after:this._cursor, limit:200,
         ...(this._generation ? {generation:this._generation} : {})} : {};
+      // Piggyback on one regular account read, preserving the journal's polling cadence.
+      if (entry && this._view === "profile" && this._catalogOpen && this._catalog === null) {
+        data.include_catalog = true;
+      }
       const info = await this._call("debug_info", data);
       if (!this._current(context, entry) || revision !== this._captureRevision) return;
       this._entries = info.entries || this._entries;
@@ -240,6 +250,9 @@ class HolabrainDebugPanel extends LitElement {
         return;
       }
       this._info = info;
+      if (data.include_catalog && this._catalogOpen) {
+        this._catalog = Array.isArray(info.catalog) ? info.catalog : [];
+      }
       if (this._draft?.id && !info.devices?.some(d => d.device_id === this._draft.id)) {
         this._draft = {...this._draft, id:"", schema:null, parameters:{}, confirmed:false, result:null};
       }
@@ -287,6 +300,7 @@ class HolabrainDebugPanel extends LitElement {
     this._deviceRef = null; this._profileRef = null; this._search = ""; this._error = ""; this._pollError = "";
     this._topicChoice = ""; this._customTopic = ""; this._payload = "{}"; this._qos = 0; this._retain = false;
     this._model = ""; this._modelType = "0xE1"; this._modelResult = null;
+    this._catalog = null; this._catalogOpen = false; this._catalogFilter = "";
     this._publishResult = null; this._snapshot = null; this._schedule();
   }
   async _perform(service, data, kind, accept) {
@@ -477,6 +491,63 @@ class HolabrainDebugPanel extends LitElement {
         <span class="help">MID ${this._publishResult.mid}; QoS ${this._publishResult.qos}</span></div>` : nothing}
     </div></section>`;
   }
+  _catalogPicker() {
+    const t = this.t;
+    const query = this._catalogFilter.trim().toLowerCase();
+    const rows = [];
+    for (const row of this._catalog || []) {
+      if ([row.device_type, row.name, row.category].some(v=>v?.toLowerCase().includes(query))) {
+        rows.push(row);
+      } else {
+        const models = row.models.filter(sn8=>sn8.toLowerCase().includes(query));
+        if (models.length) rows.push({...row, models});
+      }
+    }
+    const selected = rows.find(row=>row.device_type === this._modelType);
+    const busy = this._busy.inspect;
+    return html`<details id="cloud-catalog" class="catalog" ?open=${this._catalogOpen}
+      @toggle=${e=>{
+        this._catalogOpen = e.currentTarget.open;
+        if (!this._catalogOpen) this._catalog = null;
+      }}>
+      <summary id="catalog-toggle">${t("debug_catalog")}</summary>
+      ${!this._catalogOpen ? nothing : !this._catalog ? html`
+        <p role="status">${t("debug_loading")}</p>` : !this._catalog.length ? html`
+        <p class="help" id="catalog-empty">${t("debug_catalog_empty")}</p>` : html`
+        <div class="row">
+          <label>${t("debug_catalog_filter")}
+            <input id="catalog-filter" type="search" .value=${this._catalogFilter}
+              @input=${e=>this._catalogFilter=e.target.value}>
+          </label>
+          <label>${t("debug_model_type")}
+            <select id="catalog-type" ?disabled=${busy || !rows.length}
+              @change=${e=>this._fillModel({device_type:e.target.value})}>
+              <option value="" disabled ?selected=${!selected}>${t("debug_catalog_type")}</option>
+              ${rows.map(row=>html`<option value=${row.device_type} ?selected=${row===selected}>
+                ${row.device_type} ${row.name} (${row.models.length})</option>`)}
+            </select>
+          </label>
+          <label>${t("debug_model_code")}
+            <select id="catalog-model" ?disabled=${busy || !selected?.models.length}
+              @change=${e=>this._fillModel({device_type:selected.device_type, model:e.target.value})}>
+              <option value="" disabled ?selected=${!selected?.models.includes(this._model)}>
+                ${t("debug_catalog_model")}</option>
+              ${selected?.models.map(model=>html`<option value=${model}
+                ?selected=${model===this._model}>${model}</option>`)}
+            </select>
+          </label>
+        </div>
+        <div class="meta" role="status" id="catalog-meta">
+          ${!rows.length ? t("debug_catalog_no_match") : selected ? html`
+            <span>${t(selected.supported ? "debug_catalog_mapped" : "debug_catalog_unmapped")}
+              ${selected.category || ""}</span>
+            <span>${t("debug_catalog_bound")} ${selected.bound_count}</span>
+          ` : nothing}
+        </div>
+        <p class="help">${t("debug_catalog_help")}</p>`}
+    </details>`;
+  }
+
   _inspector() {
     const t = this.t, valid = /^[A-Za-z0-9]{8}$/u.test(this._model.trim()) && /^0x[0-9a-f]{2}$/iu.test(this._modelType.trim());
     const devices = this._info?.devices || [];
@@ -489,6 +560,7 @@ class HolabrainDebugPanel extends LitElement {
           </button>` : nothing}
       </div>
       <p class="help">${t("debug_model_help")}</p>
+      ${this._entry ? this._catalogPicker() : nothing}
       <form class="profile-form" @submit=${e=>{
         e.preventDefault();
         if (this._entry && valid && !busy) this._inspect();

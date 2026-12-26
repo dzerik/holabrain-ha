@@ -18,6 +18,7 @@ import { HolabrainDeviceBase } from "./components/holabrain-device-base.js";
 import { entityLabel, formatState } from "./ha-registry.js";
 import "./components/holabrain-device-card.js";
 import "./components/holabrain-usage.js";
+import "./components/holabrain-maintenance.js";
 import "./components/holabrain-toast.js";
 import "./components/holabrain-copy-button.js";
 import "./holabrain-debug-panel.js";
@@ -434,10 +435,15 @@ class HolabrainPanel extends HolabrainDeviceBase {
     const admin = this.hass?.user?.is_admin === true;
     const tabs = [t("devices"), t("diagnostics")];
     const icons = ["mdi:devices", "mdi:pulse"];
-    const reporting = this._appliances.filter(({roles}) => roles.observed_cycles ||
-      roles.energy_month || roles.water_month || roles.energy_year || roles.water_year);
+    const visible = id => id && !this.hass.entities?.[id]?.hidden &&
+      !this.hass.entities?.[id]?.hidden_by && this.hass.states?.[id];
+    const reporting = this._appliances.filter(({roles}) => [roles.observed_cycles,
+      roles.energy_month, roles.water_month, roles.energy_year, roles.water_year].some(visible));
     const usageTab = reporting.length ? tabs.push(t("statistics")) - 1 : -1;
     if (reporting.length) icons.push("mdi:chart-bar");
+    const maintained = this._appliances.filter(({roles}) => visible(roles.maintenance));
+    const serviceTab = maintained.length ? tabs.push(t("maintenance")) - 1 : -1;
+    if (maintained.length) icons.push("mdi:wrench-outline");
     const activeTab = this._tab < tabs.length ? this._tab : 0;
     return html`
       <div class="shell"><div class="top">
@@ -474,6 +480,8 @@ class HolabrainPanel extends HolabrainDeviceBase {
       <div class="content" id="panel-content" role="tabpanel" aria-labelledby=${`tab-${activeTab}`}
         @holabrain-toast=${this._onToast}>
         ${activeTab === 0 ? this._renderDevices()
+          : activeTab === serviceTab ? html`<holabrain-maintenance .hass=${this.hass}
+              .devices=${maintained}></holabrain-maintenance>`
           : activeTab === usageTab ? html`<holabrain-usage .hass=${this.hass}
               .devices=${reporting}></holabrain-usage>`
           : admin

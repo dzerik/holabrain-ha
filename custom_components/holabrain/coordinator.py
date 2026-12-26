@@ -254,6 +254,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.capabilities: dict[str, CapabilityProfile] = {}
         self.drafts: dict[str, dict[str, str]] = {}
         self.wash_configs: dict[str, dict[str, Any]] = {}
+        self.strainers: dict[str, dict[str, int]] = {}
         self.snapshots = SnapshotStore()
         self.freshness = Freshness()
         self.activity = Activity(hass, entry.entry_id)
@@ -589,7 +590,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         else:
             self._start_exclusive_task(self.async_fetch_consumption())
 
-    async def async_fetch_consumption(self) -> None:
+    async def async_fetch_consumption(self, *, explicit: bool = False) -> None:
         """Refresh the consumption reports for every metering appliance.
 
         Failure is swallowed on purpose. These figures are a nicety measured in calendar
@@ -628,6 +629,17 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                 if thing_code not in self.devices or self._closed:
                     break
                 self._consumption[(thing_code, period)] = report
+            if (category.category == "dishwasher" and thing_code in self.devices
+                    and not self._closed and (explicit or self.mode == MODE_EXCLUSIVE)):
+                try:
+                    details = await self._client.devices.async_get_strainer(thing_code)
+                except (AuthError, RateLimitError, SessionTakeoverError):
+                    break
+                except Exception as err:
+                    _LOGGER.debug("Filter details unavailable: %s", type(err).__name__)
+                else:
+                    if not self._closed and thing_code in self.devices:
+                        self.strainers[thing_code] = details
         self.async_update_listeners()
 
     @property
@@ -663,7 +675,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         """
         self._explicit_refresh = True
         await self.async_request_refresh()
-        await self.async_fetch_consumption()
+        await self.async_fetch_consumption(explicit=True)
 
     async def async_refresh_token(self) -> None:
         """Sign in again with the stored credentials, whatever the current session says.
@@ -942,6 +954,7 @@ class HolabrainCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         for thing_code in thing_codes:
             self.snapshots.forget(thing_code)
             self.wash_configs.pop(thing_code, None)
+            self.strainers.pop(thing_code, None)
             self.freshness.forget(thing_code)
             self.commands.forget(thing_code)
             self.activity.forget(thing_code)

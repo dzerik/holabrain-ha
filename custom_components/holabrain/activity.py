@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .care import care_summary, observe_care, record_care
 from .const import DOMAIN
 from .registry import DISHWASHER_PROGRAMS, OVEN_PROGRAMS, WASHER_PROGRAMS
 
@@ -92,7 +93,21 @@ class Activity:
     def cycles(self, code: str) -> list[dict[str, str]]:
         return list(self._data.get(code, {}).get("cycles", []))
 
+    def record(
+        self, code: str, kind: str, action: str, at: datetime, *, cycles: int = 0
+    ) -> None:
+        state = self._data.setdefault(code, {}).setdefault("care", {})
+        record_care(state, action, at, self.completed(code), cycles)
+        self._changed()
+
+    def care(self, code: str, kind: str) -> dict[str, Any]:
+        state = self._data.get(code, {}).get("care", {})
+        return care_summary(state, kind, self.completed(code))
+
     def observe(self, code: str, kind: str, fields: Mapping[str, Any], at: datetime) -> None:
+        care = self._data.setdefault(code, {}).setdefault("care", {})
+        if observe_care(care, kind, fields, at):
+            self._changed()
         spec = CYCLE_SPECS.get(kind)
         if spec is None:
             return

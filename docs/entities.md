@@ -187,9 +187,21 @@ brightness to a plain on/off light.
 
 ---
 
+## Activity and maintenance
+
+| Sensor | Applies to | Meaning |
+|---|---|---|
+| Last command | Native appliance categories | Distinguishes sending, cloud acceptance, state confirmation, failure and timeout |
+| Completed cycles observed by HA | Dishwashers, washers and ovens | A transition from a running cycle to a reported finish increments the total once |
+| Maintenance | Dishwashers and washers | `due` when the appliance requests cleaning or the configured interval has elapsed, `unknown` when there is no evidence yet |
+
+Use the [panel](../README.md#panel-and-dashboard-card) for programme history,
+consumables, reminders and charts. Removing an appliance or its account
+clears the local activity journal. Imported Recorder statistics remain in HA.
+
 ## Entities that are disabled by default
 
-Lifetime counters and a few diagnostic flags are created but not enabled, because they update
+Refill counters and a few diagnostic flags are created but not enabled, because they update
 rarely and would otherwise clutter every dashboard. Enable them per entity:
 **device page → the entity → ⚙ → Enabled**. They start recording from the moment you enable
 them; no history is backfilled.

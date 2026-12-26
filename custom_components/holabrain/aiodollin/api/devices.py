@@ -14,6 +14,7 @@ from ..const import (
     EP_DEVICE_COMMAND_ALT,
     EP_DISHWASHER_APPOINTMENT,
     EP_DISHWASHER_INDEX,
+    EP_DISHWASHER_STRAINER,
     EP_FIRMWARE_LATEST,
     EP_HOME_INDEX,
     EP_OTA_STATUS,
@@ -114,6 +115,25 @@ class DeviceApi:
             "moduleParams",
         )
         return {key: config[key] for key in keys if key in config}
+
+    async def async_get_strainer(self, thing_code: str) -> dict[str, int]:
+        """Read the E1 plugin's filter card. A missing field is never a reset."""
+        response = await self._auth.tob(EP_DISHWASHER_STRAINER, {"applianceCode": thing_code})
+        data = response.get("data") if isinstance(response, dict) else None
+        result: dict[str, int] = {}
+        if isinstance(data, dict):
+            for field, key, upper in (
+                ("level", "filter_level", 2),
+                ("unused", "filter_unused", 100),
+                ("washTime", "wash_minutes", 2**31 - 1),
+            ):
+                value = str(data.get(field))
+                if (len(value) <= 10 and value.isascii() and value.isdigit()
+                        and int(value) <= upper):
+                    result[key] = int(value)
+        if not result:
+            raise ApiError("No dishwasher filter readings")
+        return result
 
     async def async_schedule_dishwasher(
         self, thing_code: str, instruction: dict[str, str | int]

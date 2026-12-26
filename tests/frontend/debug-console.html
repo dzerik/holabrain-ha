@@ -63,6 +63,14 @@ function backend() {
         name: `Demo dishwasher ${suffix}`, model: "MODEL001", device_type: "0xE1",
         online: true, freshness: {state_source: "http", last_status_at: "2026-01-01T10:00:00Z"}}],
       topics: [{topic: `demo/${suffix}/dev`, device_ref: `appliance-demo-${suffix}`, channel: "dev", source: "inventory"}],
+      ...(data.include_catalog ? {catalog:suffix === "a" ? [
+        {device_type:"0xE1", name:"Dishwasher", category:"dishwasher", supported:true,
+          bound_count:2, models:["MODEL001","MODEL002"]},
+        {device_type:"0xCA", name:"Fridge", category:null, supported:false,
+          bound_count:0, models:["COLD0001","COLD0002"]},
+        {device_type:"0xFA", name:"", category:null, supported:false,
+          bound_count:0, models:[]},
+      ] : []} : {}),
       journal};
   };
   const hass = {
@@ -128,6 +136,56 @@ function backend() {
   };
   return {state, hass};
 }
+
+window.runCatalogChecks = async () => {
+  const {state, hass} = backend();
+  const child = document.createElement("holabrain-debug-panel");
+  child.hass = hass;
+  document.querySelector("#mount").replaceChildren(child);
+  const el = id => child.shadowRoot.getElementById(id);
+  const edit = async (id, value, event = "input") => {
+    el(id).value = value;
+    el(id).dispatchEvent(new Event(event));
+    await child.updateComplete;
+  };
+  const reads = () => state.calls.filter(c=>c.request.service_data?.include_catalog);
+  await until(() => el("model")?.value === "MODEL001", "Account info did not load");
+  el("view-profile").click();
+  await child.updateComplete;
+  assert(!reads().length && !el("catalog-filter"), "No catalogue request when collapsed");
+  el("catalog-toggle").click();
+  await until(() => el("catalog-filter"), "Catalogue requested on expansion");
+  assert(reads().length === 1 && reads()[0].request.service_data.config_entry_id === "entry-a",
+    "Catalogue is fetched on demand for the current entry");
+  assert(el("catalog-meta").textContent.includes("dishwasher") &&
+    el("catalog-meta").textContent.includes("2"), "Mapped type and bound count are visible");
+  await edit("catalog-filter", "0xfa");
+  assert(el("catalog-type").textContent.includes("0xFA") && el("catalog-model").disabled,
+    "A type without a label or models is still listed");
+  await edit("catalog-filter", "FrIdGe");
+  assert(el("catalog-type").textContent.includes("0xCA") &&
+    !el("catalog-type").textContent.includes("0xE1"), "Find a type by cloud name");
+  await edit("catalog-type", "0xCA", "change");
+  assert(el("model-type").value === "0xCA" && !el("model").value &&
+    !el("read-wash_config"), "Selecting an unknown type only initiates manual input");
+  await edit("catalog-filter", "cold0002");
+  assert(!el("catalog-model").textContent.includes("COLD0001"), "Search filters the SN8 list");
+  await edit("catalog-model", "COLD0002", "change");
+  assert(el("model").value === "COLD0002" && !el("inspect").disabled &&
+    !state.calls.some(c=>c.request.service === "inspect_model"), "Profile lookup remains explicit");
+  await edit("model", "MANUAL01");
+  await sleep(2200);
+  assert(reads().length === 1 && el("model").value === "MANUAL01",
+    "Polling neither loads the catalogue again nor replaces a manual edit");
+  await edit("account", "entry-b", "change");
+  assert(!el("catalog-filter") && !el("cloud-catalog").open, "Account change clears catalogue");
+  await until(() => el("model")?.value === "MODEL001", "New account did not load");
+  el("catalog-toggle").click();
+  await until(() => el("catalog-empty"), "An empty catalogue is distinct from a pending load");
+  assert(!el("catalog-type") && !el("model").disabled, "Manual entry survives an empty catalogue");
+  child.remove();
+  return "Cached catalogue, filters, manual input, account isolation and empty state";
+};
 
 window.runDebugChecks = async () => {
   const checks = [];

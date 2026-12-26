@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HolaBrain maintenance fixture</title>
+<style>
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: #f3f5f7;
+    color: #24292c; --primary-color: #0276af; --primary-text-color: #24292c;
+    --secondary-text-color: #586268; --divider-color: #dce1e6; }
+  main { max-width: 1192px; margin: auto; padding: 16px; }
+</style>
+<main><holabrain-maintenance></holabrain-maintenance></main>
+<script type="module">
+import "../../custom_components/holabrain/www/components/holabrain-maintenance.js";
+
+const view = document.querySelector("holabrain-maintenance");
+const one = {id:"kitchen", name:"Посудомоечная машина", roles:{maintenance:"sensor.care"}};
+const two = {id:"laundry", name:"Стиральная машина", roles:{maintenance:"sensor.washer"}};
+const other = {id:"living", name:"Lamp", roles:{power:"switch.lamp"}};
+const sample = () => ({
+  user:{is_admin:true}, locale:{language:"ru"}, config:{time_zone:"Europe/Moscow"},
+  states:{
+    "sensor.care":{state:"due", attributes:{
+      kind:"dishwasher", filter_level:2, filter_unused:0, wash_minutes:7350, appliance_due:true,
+      cleaned_at:"2026-09-10T22:30:00Z", cycles_since_clean:21, cycle_source:"appliance",
+      reminder_after:20, refills:{
+        salt:{low:true, count:5, next_estimate:"2027-01-08T12:00:00+03:00", events:[
+          {at:"2026-09-06T15:40:00Z",source:"observed",quantity:1},
+          {at:"2026-11-07T08:13:00Z",source:"counter",quantity:2},
+        ]},
+        rinse_aid:{low:false, count:0, events:[
+          {at:"2026-12-10T14:00:00Z",source:"manual",quantity:1},
+        ]},
+      },
+    }},
+    "sensor.washer":{state:"ok", attributes:{
+      kind:"washer", wash_minutes:524, cycles_since_clean:0, cycle_source:"observed",
+      reminder_after:10, refills:{},
+    }},
+  },
+});
+const set = async (hass, devices = [one, other, two]) => {
+  view.devices = devices;
+  view.hass = hass;
+  await view.updateComplete;
+};
+const assert = (value, message) => { if (!value) throw Error(message); };
+const find = selector => view.shadowRoot.querySelector(selector);
+const all = selector => [...view.shadowRoot.querySelectorAll(selector)];
+const label = () => view.shadowRoot.textContent;
+
+window.runMaintenanceChecks = async () => {
+  const hass = sample();
+  await set(hass);
+  assert(all("article").length === 2 && !label().includes(other.name), "only supported sensors");
+  assert(label().includes("Соль") && label().includes("Ополаскиватель"), "Russian refill names");
+  assert(!all("article")[1].querySelector("details"), "no imagined supplies on washer");
+  assert(all("details").length === 2, "recorded histories only");
+  assert(find("details time").dateTime.startsWith("2026-11"), "latest events first");
+  assert(find("time[datetime^='2026-09-10']").textContent.includes("11"), "HA time zone");
+  assert(all("progress")[1].value === 0, "observed zero preserved");
+  assert(label().includes("0%"), "zero remaining life preserved");
+  assert(all("[data-estimate]").length === 1, "only reported forecasts");
+  const pacific = sample();
+  pacific.config.time_zone = "America/Los_Angeles";
+  pacific.locale.language = "en";
+  pacific.states["sensor.care"].attributes.refills.salt.next_estimate = "2027-01-08";
+  await set(pacific);
+  assert(find("[data-estimate]").textContent.includes("8"), "date-only estimate stays on its day");
+  await set({...hass, locale:{language:"en"}, user:{is_admin:false}});
+  assert(label().includes("Rinse aid") && !find("button"), "read-only English");
+  await set(hass, [other]);
+  assert(!find("article") && !find("button") && label().trim(), "empty state");
+
+  const calls = [];
+  hass.callService = async (...args) => { calls.push(args); };
+  await set(hass);
+  const click = async selector => {
+    find(selector).click();
+    await view.updateComplete;
+  };
+  await click('[data-action="salt"]');
+  assert(!calls.length && find("dialog")?.open, "confirmation before logging");
+  assert(find("dialog").textContent.includes(one.name) &&
+    find("dialog").textContent.includes("Home Assistant"), "device and local scope");
+  await click('[data-cancel]');
+  assert(!calls.length && !find("dialog[open]"), "cancel without action");
+  for (const action of ["cleaned","salt","rinse_aid","reminder"]) {
+    await click('[data-action="'+action+'"]');
+    if (action === "reminder") {
+      const input = find('dialog input');
+      assert(input.value === "20", "existing interval");
+      for (const invalid of ["","-2","3.5","1000"]) {
+        input.value = invalid;
+        await click("[data-save]");
+        assert(find("dialog[open]"), "invalid interval rejected");
+      }
+      input.value = "0";
+      await set({...hass});
+      assert(input.value === "0", "preserve draft on HA update");
+    }
+    await click("[data-save]");
+    await view.updateComplete;
+    const [domain, service, data] = calls.at(-1);
+    assert(domain === "holabrain" && service === "record_maintenance" &&
+      data.device_id === "kitchen" && data.action === action &&
+      (action === "reminder" ? data.cycles === 0 : !("cycles" in data)), "action "+action);
+    assert(find('[role="status"]')?.textContent.includes("Сохранено"), "success");
+  }
+  assert(calls.length === 4, "one call per confirmation");
+  await set({...hass, callService:async () => { throw Error("offline"); }});
+  await click('[data-action="cleaned"]');
+  await click("[data-save]");
+  await view.updateComplete;
+  assert(find('[role="alert"]')?.textContent.includes("offline"), "visible error");
+  await set({...hass, states:{
+    "sensor.care":{state:"unknown", attributes:{kind:"dishwasher", refills:{}}},
+    "sensor.washer":{state:"unavailable", attributes:hass.states["sensor.washer"].attributes},
+  }});
+  assert(all("article")[0].querySelectorAll("button").length === 2, "local logging if unknown");
+  assert(!all("article")[1].querySelector("button"), "unavailable device");
+  assert(!find("details") && !find("progress") && !find("[data-estimate]"), "no fabricated rows");
+  await click('[data-action="cleaned"]');
+  await set({...hass,user:{is_admin:false}});
+  await view.updateComplete;
+  assert(!find("dialog[open]") && !find("button"), "role revoked during confirmation");
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let started = 0;
+  await set({...hass, callService:async () => { started++; await pending; }});
+  await click('[data-action="rinse_aid"]');
+  await click("[data-save]");
+  assert(started === 1 && !find("button:enabled"), "no duplicate entries while saving");
+  release();
+  await pending;
+  await view.updateComplete;
+  await set(hass);
+  await click('[data-action="reminder"]');
+  await click('[data-cancel]');
+  assert(!find("[role=alert]") && !find("dialog"), "cleared feedback");
+  return "Device scope, readings, history, locale, permissions, confirmation, validation, feedback";
+};
+await set(sample());
+</script>
+</html>

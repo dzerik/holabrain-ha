@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-26
+
+This release brings programme planning, consumption charts and maintenance
+to the HolaBrain panel. Existing accounts keep their settings. Set prices
+under **Configure → Tariffs** to see estimated costs. History import is
+optional. In Energy, use either the imported statistics or the live meters
+for a given appliance to avoid counting the same consumption twice.
+
 ### Added
 
+- Track filter readings, cleaning reminders, refills and expected dates
+  per appliance. Maintenance marks stay local to Home Assistant.
+- Search the selected account's cloud catalogue in the model inspector.
+  Identify native support separately from bound appliances and cloud models.
 - Explore daily and monthly consumption, costs and observed programme
   completions in Statistics. Administrators can explicitly import complete
   daily readings into Home Assistant long-term statistics.
@@ -27,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read dishwasher cycle tables, stages and option restrictions for a bound
   appliance in Diagnostics → Model profile. Check OTA availability and release
   notes on demand without downloading or installing firmware.
-- Standalone Python programs can use [DollinClient.connect()](docs/standalone.md)
+- Standalone Python programs can use [DollinClient.connect()](https://github.com/dzerik/holabrain-ha/blob/v0.36.0/docs/standalone.md)
   to read device snapshots, follow SSE updates, renew the session and optionally
   poll without Home Assistant.
 - Administrators can use Diagnostics → HTTP requests to query one appliance,
@@ -773,7 +785,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...v0.36.0
 [0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1
 [0.26.7]: https://github.com/dzerik/holabrain-ha/compare/v0.26.4...v0.26.7

@@ -57,6 +57,20 @@ window.runToolTabChecks = async () => {
   await settle();
   assert(panel.shadowRoot.querySelector("holabrain-usage")?.devices.length === 1,
     "statistics bindings");
+  add("care", "maintenance", "unknown", {kind:"washer", refills:{}}, "two");
+  panel.hass = {...hass, entities:{...hass.entities}};
+  await settle();
+  const service = tabs().find(el => el.textContent.includes("Maintenance"));
+  assert(service && tabs().length === 4, "maintenance appears for supported appliances");
+  service.click();
+  await settle();
+  const devices = panel.shadowRoot.querySelector("holabrain-maintenance")?.devices;
+  assert(devices?.length === 1 && devices[0].id === "two", "only the washer");
+  hass.entities["sensor.care"].hidden_by = "user";
+  panel.hass = {...hass, entities:{...hass.entities}};
+  await settle();
+  assert(tabs().length === 3 && tabs()[0].getAttribute("aria-selected") === "true",
+    "hidden maintenance falls back to devices");
   return "Capability-dependent statistics and ordinary-user access";
 };
 </script>
