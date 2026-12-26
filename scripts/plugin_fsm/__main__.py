@@ -95,6 +95,17 @@ def export(graph: dict, out: Path) -> None:
     for key, src in graph["sources"].items():
         name = re.sub(r"[^a-zA-Z0-9._-]", "_", src["file"])
         lines.append(f"- {key} · {name} · SHA-256 `{src['sha256']}`")
+    if "weex" in graph:
+        screens = graph["weex"]
+        calls = sum(len(c["sites"]) for c in screens["commands"])
+        errors = sum(f["format"] == "parse-error" for f in screens["files"])
+        lines.extend([
+            "", "## Weex bridge", "",
+            f"JS files: {len(screens['files'])}. Parse errors: {errors}. "
+            f"Found {calls} call sites in {len(screens['commands'])} groups.",
+            "See graph.json for candidate parameters, conditions and original byte locations. "
+            "These are not confirmed transitions.",
+        ])
     if not groups:
         lines.append("\nNo recognized state rules or declarations in these sources.")
         (out / "graph.mmd").write_text(_chart(graph, []), encoding="utf-8")
@@ -131,9 +142,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="+", type=Path, help="Plugin folder, JS or Lua file")
     parser.add_argument("--out", type=Path, required=True, help="New report directory")
+    parser.add_argument(
+        "--weex-commands", action="store_true", help="Trace JS screens with local Wakaru and Babel"
+    )
     args = parser.parse_args(argv)
     try:
-        graph = analyze(args.sources)
+        graph = analyze(args.sources, weex_commands=args.weex_commands)
         export(graph, args.out)
     except (OSError, ValueError, RecursionError) as exc:
         parser.error(str(exc))

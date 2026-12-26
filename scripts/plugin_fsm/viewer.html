@@ -74,14 +74,47 @@ details summary{cursor:pointer;font-size:13px;color:var(--green);padding-top:6px
 [hidden]{display:none!important}
 @media(max-width:980px){.layout{grid-template-columns:1fr}#canvas{height:56vh}#list{max-height:none}}
 @media(max-width:660px){header,main{padding:14px}.top,header{align-items:flex-start;flex-direction:column}.layout{gap:12px}#axis,#package{width:100%}.toolbar{padding:10px}#canvas{height:47vh}}
+#catalogue{margin-top:18px}
+.screenFilters,.screenLine{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.screenFilters input{border:1px solid var(--line);border-radius:8px;flex:1;padding:10px;font:inherit;min-width:170px;color:inherit}
+.screenFilters>*{max-width:100%}
+.screenBody{display:grid;grid-template-columns:minmax(245px,31%) minmax(0,1fr);gap:18px;margin-top:18px}
+#matches,#command{background:white;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
+#matches{max-height:68vh;overflow:auto;align-self:start}
+#matches button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:13px 15px}
+#matches button:hover,#matches button[aria-pressed=true]{background:#e8f4ee}
+#matches button[aria-pressed=true]{box-shadow:inset 4px 0 var(--green)}
+#matches b{display:block;margin:3px 0;font-size:14px}
+#command{padding:20px;align-self:start}
+#command h2{flex:1}
+#command h3{margin:19px 0 7px;font-size:14px}
+.screenField{padding:10px 0;border-top:1px solid var(--line)}
+.screenField code{font-size:14px;font-weight:600;color:var(--green)}
+.screenGuard{color:#8b5616;font-size:13px}
+#catalogue select,#command input{max-width:100%}
+#command pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:12px;max-height:260px;overflow:auto}
+#switchView{font-weight:bold;color:white;background:var(--green)}
+@media(max-width:720px){.screenBody{grid-template-columns:100%;gap:12px}#matches{max-height:31vh}#command{padding:14px}.screenFilters>*{width:100%}}
 </style>
 <header><b>HolaBrain</b><label>Пакет &nbsp;<select id="package"></select></label></header>
 <main>
 <div class="top">
-<div><h1>Конечный автомат прибора</h1><p id="source"></p></div>
+<div><h1 id="pageTitle">Конечный автомат прибора</h1><p id="source"></p></div>
+<button id="switchView" hidden>Команды Weex</button>
 <select id="axis" aria-label="Группа состояний"></select>
 </div>
-<div class="layout">
+<section id="catalogue" hidden>
+<div class="screenFilters">
+<input id="findField" type="search" placeholder="Поиск по полю, условию или экрану" aria-label="Поиск по командам">
+<select id="screenFile" aria-label="Файл экрана"></select>
+<select id="resolution" aria-label="Степень разбора">
+<option value="">Все вызовы</option><option value="partial">Неполные</option>
+<option value="conditional">С условиями</option><option value="literal">Без переменных</option>
+</select>
+<span class="small" role="status" id="totals"></span></div>
+<div class="screenBody"><div id="matches"></div><div id="command"></div></div>
+</section>
+<div class="layout" id="machine">
 <section class="figure">
 <div class="toolbar">
 <button id="toggle" hidden>Симулятор</button>
@@ -114,6 +147,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--green);padding-top:6px
 <script type="application/json" id="data">/*REPORTS*/</script>
 <script type="module">
 /*SIMULATOR*/
+/*WEEX*/
 const reports=JSON.parse(document.getElementById("data").textContent);
 const el=id=>document.getElementById(id);
 const add=(parent,tag,text,cls="")=>{
@@ -306,10 +340,11 @@ function prepareSimulator(group,actions,title,diagramNote,rules){
   }
 }
 function loadPackage(){
+  const report=reports[el("package").selectedIndex];
   el("axis").replaceChildren();
-  for(const g of reports[el("package").selectedIndex].groups)
+  for(const g of report.groups)
     add(el("axis"),"option",g.source+" / "+g.axis);
-  fill();
+  switchView(report, Boolean(report.graph.weex && !report.groups.length));
 }
 for(const r of reports)add(el("package"),"option",r.name);
 el("state").onchange=()=>{
@@ -318,6 +353,10 @@ el("state").onchange=()=>{
     el("current").onchange();
   } else fill(false);
 };
-el("package").onchange=loadPackage;el("axis").onchange=fill;loadPackage();
+el("package").onchange=loadPackage;el("axis").onchange=fill;
+const requested=reports.find(r=>"#"+r.name+"/weex"===location.hash && r.graph.weex);
+if(requested)el("package").value=requested.name;
+loadPackage();
+if(requested)switchView(requested,true);
 </script>
 </html>

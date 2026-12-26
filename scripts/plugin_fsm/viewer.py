@@ -71,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
     simulator = Path(__file__).with_name("simulator.mjs").read_text(encoding="utf-8")
     template = template.replace("/*SIMULATOR*/", simulator)
+    commands = Path(__file__).with_name("commands.mjs").read_text(encoding="utf-8")
+    template = template.replace("/*WEEX*/", commands)
     payload = json.dumps(reports, separators=(",", ":")).replace("<", r"\u003c")
     with args.out.open("x", encoding="utf-8") as handle:
         handle.write(template.replace("/*REPORTS*/", payload))

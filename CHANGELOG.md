@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The optional offline Weex analyzer follows commands across screen files and
+  imported dictionaries. Filter by field or condition in the viewer and check
+  a call against the original file using its SHA-256 digest.
 - The offline plugin viewer traces button presses through confirmation dialogs,
   shows shared control checks, and simulates reachable interface states. For
   recognized reducers, compare a prediction with a manually entered status.

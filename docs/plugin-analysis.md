@@ -134,3 +134,45 @@ Additional evidence in the JSON report includes the following fields.
 - `predicate` is a data-only tree for numeric comparisons, boolean combinations
   and membership tests against a unique literal code table. A missing field or
   unknown operation leaves the comparison unresolved.
+
+### Optional multi-file Weex commands
+
+Use Node.js 22+ for the offline analyzer. Install the pinned tools once. The
+integration and the exported viewer do not need Node. The analysis step uses
+only installed tools and local files.
+
+```bash
+npm ci --ignore-scripts --prefix scripts/plugin_fsm/weex
+npm test --prefix scripts/plugin_fsm/weex
+python -m scripts.plugin_fsm /path/to/0xC3 --weex-commands --out build/screens/0xC3
+python -m scripts.plugin_fsm.viewer build/screens/0xC3 --out build/screens/index.html
+```
+
+Pass a package containing one `T*/weex.js` entry or the entry file itself.
+Use a dedicated directory. The tool scans JS screens below the entry's parent.
+The main state graphs still use the entry and any supplied codec. Bridge calls
+from other screens are evidence of possible requests, separate from transitions.
+A report can contain literal device parameters. Review it before sharing.
+
+- `weex.files` lists relative paths and SHA-256 digests. `no-marker` means the
+  file lacks both bridge names. `script` means Babel inspected the source without
+  webpack boundaries. `parse-error` marks a screen that could not be analyzed.
+- `weex.commands` groups matching calls from identical module bytes, relative
+  positions and parameter findings. Each `sites` entry retains the screen, module,
+  one-based line and byte column and zero-based half-open byte range.
+- `fields` records candidate writes, including alternatives with conditions.
+  A null value means unresolved. `unknown` and `references` retain evidence for
+  dynamic keys and unsupported expressions. A missing condition does not prove
+  an action is available. Imports, mutations and enclosing guards can be missed.
+- Choose **Команды Weex** in the HTML viewer. Filter by field, screen or condition.
+  Select a site, then choose its original JS file to highlight the call. The viewer
+  checks the digest locally. The report contains no complete plugin modules.
+
+The optional analyzer uses [Wakaru][wakaru] for structural module byte ranges
+and [Babel][babel] for lexical bindings and syntax trees. It follows selected
+webpack imports, merged dictionaries, conditional choices and computed-property
+helpers without evaluating the plugin. See the [tool comparison][comparison].
+
+[wakaru]: https://github.com/pionxzh/wakaru
+[babel]: https://babeljs.io/docs/babel-traverse
+[comparison]: research/2026-12-26-plugin-fsm-tools.md

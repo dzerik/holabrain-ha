@@ -35,3 +35,6 @@ secrets/
 
 # Claude Code scratch space (worktrees, session state). Never part of the integration.
 .claude/
+
+# Local offline plugin analysis tools
+/scripts/plugin_fsm/weex/node_modules/

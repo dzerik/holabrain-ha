@@ -10,7 +10,7 @@ from tree_sitter import Language, Parser
 from .model import Machine
 
 
-def analyze(paths: list[Path]) -> dict:
+def analyze(paths: list[Path], *, weex_commands: bool = False) -> dict:
     """Keep distinct source namespaces even when two plugins use the same labels."""
     from .javascript import inspect_js
     from .lua import inspect_lua
@@ -19,6 +19,7 @@ def analyze(paths: list[Path]) -> dict:
     if not paths:
         raise ValueError("Supply at least one source")
     machine = Machine()
+    screens = None
     for path in paths:
         if path.is_dir():
             bundles = [path / "index.android.bundle", *path.glob("T*/weex.js")]
@@ -30,6 +31,10 @@ def analyze(paths: list[Path]) -> dict:
             raise ValueError("Expected a JavaScript bundle, weex.js or Lua source")
         lua = path.suffix == ".lua"
         dialect = "lua" if lua else "weex" if path.name == "weex.js" else "js"
+        if weex_commands and dialect == "weex":
+            if screens is not None:
+                raise ValueError("Analyze one Weex package at a time")
+            screens = path.parent
         data = path.read_bytes()
         data.decode("utf-8")
         grammar = tree_sitter_lua if lua else tree_sitter_javascript
@@ -47,7 +52,7 @@ def analyze(paths: list[Path]) -> dict:
         else:
             inspect_js(machine, root)
             expand_handlers(machine, root)
-    return {
+    graph = {
         "schema": 1,
         "partial": True,
         "sources": machine.sources,
@@ -55,3 +60,10 @@ def analyze(paths: list[Path]) -> dict:
         "rules": machine.rules,
         "transitions": machine.transitions,
     }
+    if weex_commands:
+        if screens is None:
+            raise ValueError("--weex-commands requires a Weex package or weex.js")
+        from .screens import catalogue
+
+        graph["weex"] = catalogue(screens)
+    return graph
