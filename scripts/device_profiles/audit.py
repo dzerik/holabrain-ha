@@ -31,6 +31,7 @@ def _diff(new: dict, old: dict) -> dict:
         "verification",
         "conflicts",
         "name",
+        "inference",
     )
     changed = {}
     regressions = []
@@ -158,6 +159,8 @@ def audit(profile: dict, previous: dict | None = None, *, registry: bool = False
         "conflicts": sorted(k for k, p in props.items() if p["conflicts"]),
         "codec_fields": sum(k.startswith("lua.") for k in props),
         "properties": len(props),
+        "types": dict(Counter(p["type"] for p in props.values())),
+        "inferred": sum(bool(p.get("inference")) for p in props.values()),
         "behavior": {k: len(v) for k, v in profile["behavior"].items()},
         "commands": len(profile["commands"]),
         "platforms": dict(Counter(e["platform"] for e in projection["entities"].values())),

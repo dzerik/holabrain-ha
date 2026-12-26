@@ -265,6 +265,14 @@ function showField(f, i) {
     ]));
   }
   for (const [value, name] of Object.entries(f.options)) add(details, "p", value + " — " + name);
+  for (const [channel, domain] of Object.entries(f.inference)) {
+    const name = {status:"Статус",command:"Команда",definition:"Описание"}[channel];
+    add(details, "p", join([name, types[domain.type], domain.format, "по коду плагина"]));
+    if (domain.values) add(details, "code", domain.values.map(v => JSON.stringify(v)).join(", "));
+    for (const [v, codes] of Object.entries(domain.codes || {})) add(details, "p", v + " — " + codes.join(", "));
+    if (domain.ambiguous) add(details, "p", "Расхождения в " + domain.ambiguous.join(", "), "warn");
+    add(details, "small", (domain.locations || []).join(" · "));
+  }
   if (f.on != null) add(details, "p", "Включено " + f.on + " · выключено " + f.off);
   for (const [k,v] of Object.entries(f.when)) add(details, "p", "Доступно при " + k + " = " + v);
   for (const note of f.conflicts) add(details, "p", note, "warn");

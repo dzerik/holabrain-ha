@@ -89,7 +89,9 @@ def _graph(p: Profile, graph: dict) -> None:
         )
 
 
-def add_plugins(p: Profile, plugin: Path | None, codecs: list[Path], graph: Path | None) -> None:
+def add_plugins(
+    p: Profile, plugin: Path | None, codecs: list[Path], graph: Path | None
+) -> bytes | None:
     if not (plugin or codecs or graph):
         return
     package = plugin if plugin and plugin.is_dir() else plugin.parent if plugin else None
@@ -121,7 +123,7 @@ def add_plugins(p: Profile, plugin: Path | None, codecs: list[Path], graph: Path
     if hashlib.sha256(data).hexdigest() not in hashes:
         raise ValueError("Graph and plugin source differ")
     if path.name == "weex.js":
-        return
+        return data
     report = inspect_bundle(data)
     for topic, fields in report["fields"].items():
         if topic == "config":
@@ -131,6 +133,7 @@ def add_plugins(p: Profile, plugin: Path | None, codecs: list[Path], graph: Path
                 p.note(k, "js", _where(loc), access="read" if topic == "status" else "write")
     if report["unresolved_calls"]:
         p.data["warnings"].append(f"JS: {report['unresolved_calls']} unresolved calls")
+    return data
 
 
 def add_probe(p: Profile, probe: dict) -> None:

@@ -50,6 +50,7 @@ def _field(key: str, prop: dict, entity: str | None) -> dict:
         "unit": prop.get("unit"),
         "range": {k: limits[k] for k in ("min", "max", "step") if k in limits},
         "options": prop.get("options") or {},
+        "inference": prop.get("inference", {}),
         "when": prop.get("when") or {},
         "on": prop.get("on"),
         "off": prop.get("off"),

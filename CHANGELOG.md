@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Inspect typed values, ranges, units and direction-specific codec mappings without granting write access.
 - Generate offline profile explorers and native Lovelace card layouts with explicit entity bindings.
 - Audit generated profiles offline for field, command, guard and evidence changes, with an optional post-build HA registry comparison.
 - Load local scalar profiles after model matching and require confirmed status changes for controls.

@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 
 from .collect import add_cloud, add_plugins, add_probe, snapshots
 from .dashboard import export_dashboard
+from .domains import infer_domains
+from .literals import extract_literals
 from .model import Profile, device_id, read_json, validate, write_json
 from .project import project
 from .semantics import resolve
@@ -55,7 +57,7 @@ def compile_profile(args: argparse.Namespace) -> dict:
     p = Profile(_identity(args, trace, diagnostics))
     if not any((diagnostics, trace, args.plugin, args.graph, args.cloud, args.codec)):
         raise ValueError("Supply at least one source of evidence")
-    add_plugins(p, args.plugin, args.codec, args.graph)
+    source = add_plugins(p, args.plugin, args.codec, args.graph)
     samples = [s for data in diagnostics for s in snapshots(p, data)]
     for path in args.cloud:
         add_cloud(p, read_json(path))
@@ -92,6 +94,8 @@ def compile_profile(args: argparse.Namespace) -> dict:
         if result.get("runs") == 0:
             p.data["warnings"].append(f"{result['engine']}: no handler executed")
     resolve(p, samples, trace)
+    keys = {k for k in p.data["properties"] if not k.startswith("lua.")}
+    infer_domains(p.data, extract_literals(source, keys) if source else [])
     p.data["commands"].sort(key=lambda c: json.dumps(c, sort_keys=True))
     validate(p.data)
     return p.data
