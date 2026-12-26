@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline cycle viewer</title>
+<style>body { margin:16px; font:16px/1.5 system-ui; } main { max-width:930px; margin:auto; }</style>
+<main><holabrain-episode language="ru"></holabrain-episode></main>
+<script type="module">
+import "../../custom_components/holabrain/www/components/holabrain-episode.js";
+
+const check = (v, message) => { if (!v) throw new Error(message); };
+const report = {
+  phase_field:"wash_stage", episode_cycle:0,
+  cycles:[
+    {program:"eco", duration_s:3600, complete:true, phases:[
+      {phase:"wash", duration_s:2400, temperature:{min:23, max:61}},
+      {phase:"rinse", duration_s:1200, temperature:{min:34, max:50}},
+    ]},
+    {program:"quick", duration_s:60, complete:false, phases:[{phase:"wash", duration_s:60}]},
+  ],
+  programs:[{program:"eco", count:1, duration_s:{mean:3600}}],
+  episode:[
+    {at_s:0,state:{wash_stage:"wash",temperature:23, remaining_time:60, door:"closed"}},
+    {at_s:900,state:{wash_stage:"wash",temperature:40, remaining_time:45, door:"closed"}},
+    {at_s:1500,state:{wash_stage:"wash",temperature:61, remaining_time:35, door:"closed"}},
+    {at_s:2400,state:{wash_stage:"rinse",temperature:50, remaining_time:20, door:"closed"}},
+    {at_s:3300,state:{wash_stage:"rinse",temperature:34, remaining_time:5, door:"open"}},
+    {at_s:3600,state:{wash_stage:"finished",temperature:32, remaining_time:0, door:"open"}},
+  ],
+  graph:{
+    nodes:["idle","wash","rinse","finished"],
+    edges:[{from:"idle",to:"wash",count:2},{from:"wash",to:"rinse",count:1},
+           {from:"rinse",to:"finished",count:1}],
+    tracks:{door:{nodes:["open","closed"],edges:[{from:"closed",to:"open",count:1}]}},
+    errors:[], timers:["remaining_time"], parallel:["door"],
+  },
+};
+const view = document.querySelector("holabrain-episode");
+view.history = report;
+window.runEpisodeChecks = async () => {
+  await view.updateComplete;
+  const root = view.shadowRoot;
+  const find = selector => root.querySelector(selector);
+  check(find("input[type=range]").max === "3600", "Seek in recorded seconds");
+  check(root.querySelectorAll("[data-phase]").length === 2, "Two phases");
+  check(find("svg[role=img]"), "Accessible temperature chart");
+  check(find("[data-play]").textContent.includes("Воспроизвести"), "Russian labels");
+  const click = async selector => { find(selector).click(); await view.updateComplete; };
+  await click('[data-phase="rinse"]');
+  check(find("input").value === "2400" && find(".readout").textContent.includes("50"),
+    "Jump to phase start");
+  find("input").value = "3590";
+  find("input").dispatchEvent(new Event("input"));
+  await view.updateComplete;
+  check(find(".readout").textContent.includes("34"), "Use last recorded value");
+  check(root.textContent.includes("Открыта"), "Simultaneous door state");
+  await click("[data-play]");
+  await new Promise(resolve => setTimeout(resolve, 450));
+  check(find("input").value === "3600", "Stop at the end");
+  await click("[data-play]");
+  check(Number(find("input").value) < 60, "Replay from start");
+  await click("[data-play]");
+  const pos = find("input").value;
+  await new Promise(resolve => setTimeout(resolve, 140));
+  check(find("input").value === pos, "Pause local playback");
+  view.language = "en";
+  await view.updateComplete;
+  check(find("[data-play]").textContent.includes("Play"), "English labels");
+  await click("[data-transitions] summary");
+  check(find('[data-transitions] [data-count="2"]'), "Transition counts");
+  check(find('[data-track="door"]'), "Parallel graphs");
+  await click("[data-cycles] summary");
+  check(find("[data-cycles]").textContent.includes("Partial"), "Truncated cycles");
+  check(find("[data-cycles]").textContent.includes("61"), "Phase temperatures");
+  await click("[data-play]");
+  view.history = {cycles:[], graph:report.graph, episode:[]};
+  await view.updateComplete;
+  check(!find("input") && find("[data-transitions]"), "Empty episode keeps evidence");
+  view.history = report;
+  view.language = "ru";
+  await view.updateComplete;
+  await new Promise(resolve => setTimeout(resolve,150));
+  check(find("input").value === "0", "Replacing history stops playback");
+  check(view.scrollWidth <= view.clientWidth + 1, "Fit container");
+  return "Local episode and phase chart";
+};
+</script>
+</html>
