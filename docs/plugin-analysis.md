@@ -102,3 +102,35 @@ No model-specific availability or physical transition is inferred. Indirect call
 dynamic lookups, asynchronous callbacks, other reducers and unsupported syntax can
 leave gaps. Compare traces from the same appliance before promoting any finding
 to a device rule.
+
+### Following callbacks and replaying events
+
+In the HTML viewer, pick a group with local transitions and open **Симулятор**.
+Choose an initial state. The toggles supply synthetic inputs, including connectivity,
+door state and lock state when recognized. Changing them recalculates shortest paths
+from the current state with those inputs held fixed. **Назад** undoes a step.
+A confirmation path represents pressing the control and accepting the dialog.
+
+The viewer interprets a restricted set of data operations. It never evaluates
+the vendor's JavaScript. Unknown endpoints, missing required inputs and unsupported
+guard expressions block a simulated step. A reachable path describes the app's
+local updates. A delayed response, an asynchronous check or a device rejection
+can change the outcome.
+
+For supported status classifiers, open **Сверить с показаниями прибора** and
+enter the raw fields of one complete observation. The viewer reports the first
+missing input required by the selected branch. A fallback can disagree with HA
+when a frame contains an unexpected combination of values.
+
+Additional evidence in the JSON report includes the following fields.
+
+- `path` traces a direct press, a helper call or a matched modal setter and
+  confirmation callback in the same component. Unresolved handlers keep a null source.
+- `checks` records supported shared-button predicates located through the Metro
+  dependency list. A true `bypass` applies only at that call site. Platform-specific
+  network checks, side effects and arbitrary wrappers may remain unresolved.
+- `order` preserves the order of local writes and the send call. An intermediate
+  write is visible in the history and does not create an additional user action.
+- `predicate` is a data-only tree for numeric comparisons, boolean combinations
+  and membership tests against a unique literal code table. A missing field or
+  unknown operation leaves the comparison unresolved.

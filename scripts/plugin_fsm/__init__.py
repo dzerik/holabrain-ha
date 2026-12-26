@@ -14,6 +14,7 @@ def analyze(paths: list[Path]) -> dict:
     """Keep distinct source namespaces even when two plugins use the same labels."""
     from .javascript import inspect_js
     from .lua import inspect_lua
+    from .paths import expand_handlers
 
     if not paths:
         raise ValueError("Supply at least one source")
@@ -45,6 +46,7 @@ def analyze(paths: list[Path]) -> dict:
             inspect_lua(machine, root)
         else:
             inspect_js(machine, root)
+            expand_handlers(machine, root)
     return {
         "schema": 1,
         "partial": True,

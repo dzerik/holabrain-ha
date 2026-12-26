@@ -19,13 +19,17 @@ def _location(site: dict) -> str:
 
 
 def _action(t: dict) -> str:
-    fields = [f"{k}={v}" for k, v in t["command"].items()]
-    return " ".join([t["event"], *fields, t["guard"]]).strip()
+    fields = [f"{k}={v}" for k, v in t["command"].items() if v != "?"]
+    if len(fields) != len(t["command"]):
+        fields.append("…")
+    guard = t["guard"].removesuffix("!loading").removesuffix(" && ")
+    return " ".join([t["event"], *fields, guard]).strip()
 
 
 def _chart(graph: dict, keys: list[str]) -> str:
+    dense = sum(t["source"] in keys for t in graph["transitions"]) >= 7
     lines = [
-        "flowchart LR",
+        "flowchart TB" if dense else "flowchart LR",
         "  classDef state fill:#0d534d,stroke:#0d534d,color:#ffffff,font-weight:600",
         "  classDef rule fill:#f4f7f6,stroke:#b3c5bf,color:#243f40",
         "  classDef gap fill:#fff3d4,stroke:#c58d37,color:#7f4b00",
@@ -54,7 +58,10 @@ def _chart(graph: dict, keys: list[str]) -> str:
         if not target:
             target = f"unknown{i}"
             lines.append(f'  {target}["?"]:::gap')
-        lines.append(f'  {start} -->|"{_safe(_action(t))}"| {target}')
+        label = _action(t)
+        if dense:
+            label = label.removeprefix("onPress ").replace("onConfirm ", "confirm · ")
+        lines.append(f'  {start} -->|"{_safe(label)}"| {target}')
     if not keys:
         lines.append('  unknown["No recognized states"]')
     if keys:
@@ -109,6 +116,14 @@ def export(graph: dict, out: Path) -> None:
                     for w in t["writes"]
                 )
                 lines.append(f"- {t['kind']} · {_location(t['at'])} · {writes or '—'}")
+                for step in t.get("path", []):
+                    lines.append(f"  - {step['kind']} · {_location(step['at'])}")
+                if t["guard"]:
+                    lines.append(f"  - Guard `{t['guard']}`")
+                for c in t.get("checks", []):
+                    check = f"{c['field']} {c['op']} {c['value']}"
+                    status = "bypass" if c["bypass"] else "check"
+                    lines.append(f"  - {status} `{check}` · {_location(c['at'])}")
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

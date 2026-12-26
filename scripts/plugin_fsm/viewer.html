@@ -49,6 +49,28 @@ article b{display:block;color:var(--green);font-size:14px}
 article code{display:block;margin:7px 0;color:#253f42;background:var(--paper);padding:6px 9px;border-radius:5px}
 article .small{margin-top:5px}
 #evidence{margin-top:16px;font-size:13px}
+#toggle{color:white;background:var(--green);font-weight:550;padding:7px 12px}
+#sim{padding:21px;min-height:440px}
+#sim label{display:flex;align-items:center;gap:7px;font-size:14px}
+#sim input{accent-color:var(--green);width:17px;height:17px}
+#inputs,#moves,.simtop{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+#inputs{background:var(--paper);padding:12px;border-radius:8px;gap:8px 18px}
+#moves button{text-align:left;font-size:14px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#moves button:disabled{background:#faf9f7;color:#837a6c;cursor:not-allowed}
+#moves b,#journey b{display:block;color:var(--green)}
+#moves button:disabled b{color:inherit}
+#moves .small{margin-top:6px;max-width:300px}
+#journey{padding-top:16px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+#reachable{padding-top:14px;font-size:14px}
+#compare{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#snapshot{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+#snapshot label{align-items:flex-start;flex-direction:column;gap:3px;font:13px monospace}
+#snapshot input{padding:7px;width:98px;height:36px;border-radius:6px;border:1px solid var(--line);font-size:15px}
+#comparison{font-size:14px;color:var(--green)}
+#reachable div{padding-top:5px;font:13px/1.5 monospace;overflow-wrap:anywhere}
+details summary{cursor:pointer;font-size:13px;color:var(--green);padding-top:6px}
+#current{font-size:18px;font-weight:600;max-width:100%}
+#actionsTitle{font-size:13px;font-weight:600;margin-bottom:8px;color:var(--muted)}
 [hidden]{display:none!important}
 @media(max-width:980px){.layout{grid-template-columns:1fr}#canvas{height:56vh}#list{max-height:none}}
 @media(max-width:660px){header,main{padding:14px}.top,header{align-items:flex-start;flex-direction:column}.layout{gap:12px}#axis,#package{width:100%}.toolbar{padding:10px}#canvas{height:47vh}}
@@ -62,10 +84,22 @@ article .small{margin-top:5px}
 <div class="layout">
 <section class="figure">
 <div class="toolbar">
+<button id="toggle" hidden>Симулятор</button>
 <div class="legend"><span><i></i>Действие</span><span><i class="dash"></i>Условие</span><span>? &nbsp;Не определено</span></div>
 <div class="controls"><button id="minus" aria-label="Уменьшить">−</button><button id="reset">Вписать</button><button id="plus" aria-label="Увеличить">+</button></div>
 </div>
 <div id="canvas" tabindex="0"><img alt="Граф состояний выбранной группы" id="chart"></div>
+<div id="sim" hidden>
+<div class="simtop"><label>Состояние <select id="current"></select></label>
+<button id="back">Назад</button></div>
+<div id="inputs"></div><div id="actionsTitle">Переходы по команде</div>
+<div id="moves"></div>
+<div id="journey"></div>
+<details id="reachable" open><summary>Достижимые состояния</summary><div id="routes"></div></details>
+<details id="compare"><summary>Сверить с показаниями прибора</summary>
+<p class="small">Введите значения из одного отчёта. Поля остаются в этой вкладке.</p>
+<div id="snapshot"></div><div id="comparison" role="status"></div></details>
+</div>
 <p id="note"></p>
 </section>
 <aside>
@@ -78,7 +112,8 @@ article .small{margin-top:5px}
 <p id="evidence" class="small">Разбор исходников без запуска плагина. Локальное изменение статуса показывает реакцию интерфейса. Для подтверждения перехода прибора нужны наблюдения. Координаты указаны как строка и байтовая колонка.</p>
 </main>
 <script type="application/json" id="data">/*REPORTS*/</script>
-<script>
+<script type="module">
+/*SIMULATOR*/
 const reports=JSON.parse(document.getElementById("data").textContent);
 const el=id=>document.getElementById(id);
 const add=(parent,tag,text,cls="")=>{
@@ -100,7 +135,13 @@ function fill(reset=true){
   const {graph,groups}=report;
   const group=groups[el("axis").selectedIndex];
   el("list").replaceChildren();el("tabs").replaceChildren();
-  el("canvas").hidden=!group;
+  if(reset){
+    el("sim").hidden=true;el("toggle").hidden=true;
+    el("toggle").textContent="Симулятор";
+    document.querySelector(".controls").hidden=false;
+    document.querySelector(".legend").hidden=false;
+  }
+  el("canvas").hidden=!group||!el("sim").hidden;
   el("state").hidden=!group;
   if(!group){
     el("source").textContent="Нет распознанных состояний";
@@ -125,6 +166,10 @@ function fill(reset=true){
     zoom(0);
   }
   el("note").textContent=actions.length?"Сплошная стрелка показывает действие обработчика. Знак вопроса отмечает неизвестное состояние или вычисляемое значение команды.":rules.length?"Здесь видны правила вычисления состояния. Направление перехода между состояниями не установлено.":"В коде найдены значения. Порядок их перечисления не задаёт переходов.";
+  if(reset&&actions.some(t=>t.source&&t.target)){
+    prepareSimulator(group,actions,title,el("note").textContent,rules);
+  }
+  if(!el("sim").hidden)el("note").textContent=simulationNote;
   const kinds={priority:"По приоритету",override:"Вложенная запись",mapping:"Преобразование",binding:"Локальная переменная"};
   const tabs=[
     ["Действия",links,(a,t)=>{
@@ -133,6 +178,14 @@ function fill(reset=true){
       if(Object.keys(t.command).length)add(a,"code",Object.entries(t.command).map(pair).join("  "));
       add(a,"div",t.event+" · "+locationOf(t.at),"small");
       for(const w of t.writes)add(a,"div","Запись "+title(w.state)+" · "+locationOf(w.at),"small");
+      if(t.path?.length||t.checks?.length){
+        const evidence=add(a,"details","");
+        add(evidence,"summary","Цепочка вызовов и проверки");
+        for(const hop of t.path||[])add(evidence,"div",hop.kind+" · "+locationOf(hop.at),"small");
+        for(const c of t.checks||[])add(evidence,"div",
+          (c.bypass?"Пропуск · ":"")+c.field+" "+c.op+" "+c.value+" · "+locationOf(c.at),"small");
+        if(t.order)add(evidence,"code",trace(t).map(k=>graph.states[k]?.name||k).join(" → "));
+      }
     }],
     ["Правила",tests,(a,r)=>{
       add(a,"b",r.n+". "+title(r.target));
@@ -158,6 +211,100 @@ function fill(reset=true){
   }
   el("tabs").firstElementChild?.click();
 }
+const simulationNote="Локальная модель интерфейса. Входы заданы для примера. Реальные команды не отправляются. Учитываются только распознанные проверки.";
+function prepareSimulator(group,actions,title,diagramNote,rules){
+  const current=el("current"), history=[], facts={};
+  el("toggle").hidden=false;
+  el("toggle").onclick=()=>{
+    const active=el("sim").hidden;
+    el("sim").hidden=!active;el("canvas").hidden=active;
+    document.querySelector(".controls").hidden=active;
+    document.querySelector(".legend").hidden=active;
+    el("toggle").textContent=active?"К графу":"Симулятор";
+    el("note").textContent=active?simulationNote:diagramNote;
+    if(active) render();
+  };
+  current.replaceChildren();
+  for(const key of group.keys)add(current,"option",title(key)).value=key;
+  current.value=group.keys.find(k=>title(k)==="STANDBY")||actions.find(t=>t.source&&t.target).source;
+  current.onchange=()=>{history.length=0;render()};
+  el("back").onclick=()=>{
+    const edge=history.pop();
+    if(edge)current.value=edge.source;
+    render();
+  };
+  el("inputs").replaceChildren();
+  const inputs={
+    isOnline:["В сети",true,false,true],
+    isOffline:["Вне сети",true,false,false],
+    loading:["Загрузка",true,false,false],
+    childLock:["Блокировка",true,false,false],
+    doorstatus:["Дверь открыта","0","1",false],
+    remoteControl:["Удалённое управление","1","0",true],
+    runningStatus:["Сушка","DRY","WASH",false]
+  };
+  for(const field of new Set(actions.flatMap(constraints).map(c=>c.field))){
+    if(!Object.hasOwn(inputs,field))continue;
+    const [label,yes,no,initial]=inputs[field];
+    const row=add(el("inputs"),"label","");
+    const cb=add(row,"input","");cb.type="checkbox";cb.checked=initial;cb.name=field;
+    add(row,"span",label);
+    facts[field]=initial?yes:no;
+    cb.onchange=()=>{facts[field]=cb.checked?yes:no;render()};
+  }
+  el("inputs").hidden=!el("inputs").childElementCount;
+  const fields=new Set();
+  function findFields(expr){
+    if(!Array.isArray(expr))return;
+    if(expr[0]==="field")fields.add(expr[1]);
+    else expr.forEach(findFields);
+  }
+  for(const r of rules)findFields(r.predicate);
+  el("compare").hidden=!fields.size;
+  el("compare").open=false;
+  el("snapshot").replaceChildren();
+  for(const field of fields){
+    const row=add(el("snapshot"),"label",field);
+    const input=add(row,"input","");
+    input.name=field;input.autocomplete="off";input.oninput=compare;
+  }
+  function compare(){
+    const snapshot=Object.fromEntries([...el("snapshot").querySelectorAll("input")].map(
+      x=>[x.name,x.value.trim()]));
+    const verdict=classify(rules,snapshot);
+    el("comparison").textContent=verdict.state?
+      "По показаниям · "+title(verdict.state)+(verdict.state===current.value?
+      " · совпадает":" · в симуляторе "+title(current.value)):
+      verdict.missing&&verdict.missing!=="?"?"Проверьте поле "+verdict.missing:"Правило не распознано";
+  }
+  function render(){
+    compare();
+    const moves=el("moves");moves.replaceChildren();
+    el("back").disabled=!history.length;
+    for(const edge of actions.filter(t=>t.source===current.value)){
+      const failed=blocked(edge,facts);
+      const button=add(moves,"button","");
+      button.disabled=!!failed.length||!edge.target||edge.kind!=="local";
+      add(button,"b",title(edge.target)+(edge.event==="onConfirm"?" · подтверждение":""));
+      add(button,"div",Object.entries(edge.command).map(pair).join("  ")||edge.event,"small");
+      if(failed.length)add(button,"div","Блокирует · "+failed.join(", "),"small");
+      button.onclick=()=>{history.push(edge);current.value=edge.target;render()};
+    }
+    if(!moves.childElementCount)add(moves,"p","Нет известных исходящих действий.","small");
+    const log=el("journey");log.replaceChildren();
+    add(log,"b","История · "+history.length);
+    for(const t of history.slice(-5))add(log,"div",[title(t.source),...trace(t).map(k=>
+      group.keys.includes(k)?title(k):k)].join(" → "),"mono");
+    const paths=explore(actions,current.value,facts);
+    el("routes").replaceChildren();
+    for(const route of paths.values()){
+      if(route.length)add(el("routes"),"div",[title(current.value),...route.map(t=>title(t.target))].join(" → "));
+    }
+    if(paths.size===1)add(el("routes"),"div","При выбранных условиях переходов нет.");
+    el("state").value=current.value;
+    fill(false);
+  }
+}
 function loadPackage(){
   el("axis").replaceChildren();
   for(const g of reports[el("package").selectedIndex].groups)
@@ -165,7 +312,12 @@ function loadPackage(){
   fill();
 }
 for(const r of reports)add(el("package"),"option",r.name);
-el("state").onchange=()=>fill(false);
+el("state").onchange=()=>{
+  if(!el("sim").hidden && el("state").value){
+    el("current").value=el("state").value;
+    el("current").onchange();
+  } else fill(false);
+};
 el("package").onchange=loadPackage;el("axis").onchange=fill;loadPackage();
 </script>
 </html>

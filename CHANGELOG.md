@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The offline plugin viewer traces button presses through confirmation dialogs,
+  shows shared control checks, and simulates reachable interface states. For
+  recognized reducers, compare a prediction with a manually entered status.
 - Generate [partial state machines](docs/plugin-analysis.md#state-machines) from
   React Native, Weex and Lua sources. Browse the local rules, actions and
   source locations in Markdown or an offline HTML report.

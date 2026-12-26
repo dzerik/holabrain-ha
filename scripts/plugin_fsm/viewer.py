@@ -69,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
         for (group, _), image in zip(batch, images, strict=True):
             group["image"] = image
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
+    simulator = Path(__file__).with_name("simulator.mjs").read_text(encoding="utf-8")
+    template = template.replace("/*SIMULATOR*/", simulator)
     payload = json.dumps(reports, separators=(",", ":")).replace("<", r"\u003c")
     with args.out.open("x", encoding="utf-8") as handle:
         handle.write(template.replace("/*REPORTS*/", payload))

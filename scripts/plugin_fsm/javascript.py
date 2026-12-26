@@ -76,6 +76,61 @@ def _expr(n: Node, env: dict[str, Node]) -> str:
     return scalar(n) or _field(n) or "?"
 
 
+def _numeric_table(node: Node) -> list[str] | None:
+    """Resolve a truthy code lookup only for a unique literal table in this bundle."""
+    obj = node.child_by_field_name("object")
+    key = _name(obj)
+    root = ancestor(node, "program")
+    if not key.endswith("_CODE_LIST") or not root:
+        return None
+    tables = []
+    for statement in root.named_children:
+        if key.encode() not in statement.text:
+            continue
+        for item in walk(statement):
+            if (
+                item.type != "assignment_expression"
+                or _name(item.child_by_field_name("left")) != key
+            ):
+                continue
+            table = item.child_by_field_name("right")
+            if table.type != "object":
+                continue
+            codes = []
+            for prop in table.named_children:
+                if prop.type != "pair":
+                    return None
+                code = prop.child_by_field_name("key").text.strip(b"'\"")
+                val = prop.child_by_field_name("value")
+                if not code.isdigit() or val.type != "string":
+                    return None
+                if len(val.text) > 2:
+                    codes.append(code.decode())
+            tables.append(codes)
+    return tables[0] if len(tables) == 1 else None
+
+
+def _predicate(node: Node, env: dict) -> list:
+    """Compile a bounded expression vocabulary for the offline viewer."""
+    n = _unwrap(node)
+    child = n.child_by_field_name
+    if n.type == "identifier":
+        ref = env.get(_name(n))
+        if ref and ref.type == "member_expression" and _name(ref):
+            return ["field", _name(ref)]
+    elif n.type == "number" and n.text.isdigit():
+        return ["constant", int(n.text)]
+    elif n.type == "unary_expression" and child("operator").text == b"+":
+        return ["num", _predicate(child("argument"), env)]
+    elif n.type == "binary_expression":
+        op = child("operator").text.decode()
+        if op in {"==", "===", ">", "||", "&&"}:
+            return [op, _predicate(child("left"), env), _predicate(child("right"), env)]
+    elif n.type == "subscript_expression" and (codes := _numeric_table(n)) is not None:
+        return ["in", _predicate(child("index"), env), codes]
+    return ["unknown"]
+
+
 def _classifier(machine: Machine, fn: Node, result: str, initial: Node) -> None:
     """Recognize assignments to the returned state in a prioritized ternary chain."""
     env = _defs(fn, initial.start_byte)
@@ -101,19 +156,25 @@ def _classifier(machine: Machine, fn: Node, result: str, initial: Node) -> None:
             if parent.type == "ternary_expression" and current == parent.child_by_field_name(
                 "consequence"
             ):
-                guards.append(_expr(parent.child_by_field_name("condition"), env))
+                guards.append(parent.child_by_field_name("condition"))
             if (
                 parent.type == "binary_expression"
                 and parent.child_by_field_name("operator").text == b"&&"
                 and current == parent.child_by_field_name("right")
             ):
-                guards.append(_expr(parent.child_by_field_name("left"), env))
+                guards.append(parent.child_by_field_name("left"))
             current = parent
         if guards:
             target = machine.state(*pair, n)
             kind = "override" if len(guards) > 1 else "priority"
-            machine.rule(target, " && ".join(reversed(guards)), n, kind)
+            guards.reverse()
+            machine.rule(target, " && ".join(_expr(item, env) for item in guards), n, kind)
+            predicate = _predicate(guards[0], env)
+            for item in guards[1:]:
+                predicate = ["&&", predicate, _predicate(item, env)]
+            machine.rules[-1]["predicate"] = predicate
     machine.rule(machine.state(*_enum(initial), initial), "otherwise", initial, "priority")
+    machine.rules[-1]["predicate"] = ["default"]
 
 
 def _dispatch(n: Node) -> Node | None:
@@ -247,6 +308,9 @@ def _switch(machine: Machine, switch: Node) -> None:
         target = writes[-1]["state"] if writes else None
         command = _command(site, _defs(fn, site.start_byte)) if commands else {}
         machine.action(start, target, event, site, " && ".join(guards), command, writes)
+        if commands:
+            sequence = [(site.start_byte, "send"), *((w.start_byte, "write") for w in effects)]
+            machine.transitions[-1]["order"] = [step for _, step in sorted(sequence)]
 
 
 def _codes(machine: Machine, node: Node, name: str, right: Node) -> None:
@@ -290,10 +354,11 @@ def _free_action(machine: Machine, call: Node) -> None:
     if (
         expr.type != "sequence_expression"
         or expr.named_child_count != 2
-        or expr.named_children[0] != call
+        or call not in expr.named_children
     ):
         return
-    second = expr.named_children[1]
+    send_first = expr.named_children[0] == call
+    second = expr.named_children[1 if send_first else 0]
     if second.type != "call_expression":
         return
     args = second.child_by_field_name("arguments").named_children
@@ -308,6 +373,7 @@ def _free_action(machine: Machine, call: Node) -> None:
         command=_command(call, {}),
         writes=[{"state": target, "at": machine.at(value)}],
     )
+    machine.transitions[-1]["order"] = ["send", "write"] if send_first else ["write", "send"]
 
 
 def _assignment(machine: Machine, node: Node) -> None:
