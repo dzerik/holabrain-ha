@@ -1,6 +1,7 @@
 """Compile profiles from local artifacts. Inference runs before any HA comparison."""
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -104,8 +105,26 @@ def main(argv: list[str] | None = None) -> int:
         build.add_argument("--" + key, type=Path, action="append", default=[])
     build.add_argument("--probe-js", action="store_true", help="Opt into isolated JS experiments")
     build.add_argument("--out", type=Path, required=True)
+    check = commands.add_parser("check", help="Audit a profile after independent generation")
+    check.add_argument("profile", type=Path)
+    check.add_argument("--against", type=Path, help="Older profile for the same device identity")
+    check.add_argument("--registry", action="store_true", help="Compare names with HA descriptors")
+    check.add_argument("--out", type=Path, help="New report file (default: stdout)")
     args = parser.parse_args(argv)
     try:
+        if args.action == "check":
+            from .audit import audit
+
+            report = audit(
+                read_json(args.profile),
+                read_json(args.against) if args.against else None,
+                registry=args.registry,
+            )
+            if args.out:
+                write_json(args.out, report)
+            else:
+                print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+            return 0
         if args.out.exists():
             raise ValueError("Choose a new output directory")
         profile = compile_profile(args)
@@ -123,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         TypeError,
         KeyError,
         AttributeError,
+        ImportError,
         RuntimeError,
         StopIteration,
     ) as exc:

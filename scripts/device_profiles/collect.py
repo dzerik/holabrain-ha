@@ -173,6 +173,15 @@ def match_device(p: Profile, device: dict) -> None:
             raise ValueError(f"Mismatched {k} in evidence")
 
 
+def _public_params(value):
+    """Keep the capability tree, filtering private identifiers at every depth."""
+    if isinstance(value, dict):
+        return {k: _public_params(v) for k, v in value.items() if valid_key(k) or k.isdecimal()}
+    if isinstance(value, list):
+        return [_public_params(v) for v in value]
+    return value
+
+
 def add_cloud(p: Profile, raw: dict | list) -> None:
     """Retain model-specific capability names and option tables separately from wire keys."""
     if isinstance(raw, dict):
@@ -200,7 +209,7 @@ def add_cloud(p: Profile, raw: dict | list) -> None:
         params["openType"] = config["openType"]
     caps = p.data["capabilities"]
     caps["features"] = sorted(set(caps.get("features", [])) | features)
-    caps.setdefault("params", {}).update(params)
+    caps.setdefault("params", {}).update(_public_params(params))
     for key in features:
         if key in p.data["properties"]:
             p.note(key, "cloud", "module", level="described")

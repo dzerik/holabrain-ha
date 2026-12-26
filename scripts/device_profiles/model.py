@@ -11,7 +11,8 @@ PLATFORMS = {"sensor", "binary_sensor", "number", "select", "switch"}
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,79}")
 _PRIVATE = re.compile(
     r"password|secret|token|username|account|credential|serial|macAddress|thingCode|"
-    r"applianceCode|applianceId|deviceId|deviceSN|ssid|mobilePhone|email|^sn$|^ip$",
+    r"applianceCode|applianceId|deviceId|deviceSN|ssid|mobilePhone|email|^sn$|^ip$|"
+    r"clientId|userId|apiKey|accessKey|privateKey|^imei$|^uuid$",
     re.I,
 )
 
@@ -22,7 +23,7 @@ def valid_key(key: Any) -> bool:
     return (
         isinstance(key, str)
         and bool(_KEY.fullmatch(key))
-        and not _PRIVATE.search(key)
+        and not _PRIVATE.search(key.replace("_", ""))
         and key not in envelope
     )
 
@@ -145,8 +146,24 @@ class Profile:
 
 def validate(profile: dict) -> None:
     """Reject invalid or inconsistent persisted profiles before export or comparison."""
-    if profile.get("schema") != 1 or not isinstance(profile.get("properties"), dict):
+    if (
+        type(profile.get("schema")) is not int
+        or profile["schema"] != 1
+        or not isinstance(profile.get("properties"), dict)
+    ):
         raise ValueError("Unsupported profile")
+    for section, typ in (
+        ("capabilities", dict),
+        ("artifacts", dict),
+        ("commands", list),
+        ("warnings", list),
+        ("behavior", dict),
+    ):
+        if not isinstance(profile.get(section), typ):
+            raise ValueError(f"Invalid {section}")
+    for section, typ in (("states", dict), ("rules", list), ("transitions", list)):
+        if not isinstance(profile["behavior"].get(section), typ):
+            raise ValueError(f"Invalid {section}")
     if Profile(profile["device"]).data["device"] != profile["device"]:
         raise ValueError("Noncanonical identity")
     for key, prop in profile["properties"].items():
@@ -156,6 +173,10 @@ def validate(profile: dict) -> None:
             raise ValueError("Missing evidence")
         if set(prop["access"]) - {"read", "write"}:
             raise ValueError("Unknown access")
+        if set(prop["access"]) != {s["access"] for s in prop["sources"]} or prop[
+            "verification"
+        ] != max((s["level"] for s in prop["sources"]), key=LEVELS.index):
+            raise ValueError("Inconsistent evidence")
         platform = prop["platform"]
         if platform is None:
             continue
