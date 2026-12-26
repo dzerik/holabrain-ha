@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>HolaBrain · Автоматы приборов</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#163632;--muted:#56716b;--green:#00675a;--line:#d5e0dc;--paper:#f5f8f6}
+body{margin:0;color:var(--ink);font:15px/1.5 system-ui,sans-serif;background:var(--paper)}
+header,main{max-width:1800px;margin:auto}
+header,.toolbar,.top,.legend,.controls{display:flex;align-items:center;gap:12px}
+header{padding:20px 30px;border-bottom:1px solid var(--line);justify-content:space-between}
+header b{font-size:21px;letter-spacing:-.7px}header b::before{content:"";display:inline-block;width:15px;height:15px;border:4px solid var(--green);border-radius:50%;margin:0 10px -2px 0}
+button,select{background:white;border:1px solid var(--line);border-radius:7px;padding:8px 12px;font:inherit;color:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--green)}
+:focus-visible{outline:3px solid #009c8a;outline-offset:3px}
+main{padding:24px 30px}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,2.1vw,32px);letter-spacing:-.75px;overflow-wrap:anywhere}
+h2{font-size:17px}
+.small,#source,.legend{color:var(--muted);font-size:13px}
+#source,code,.mono{font:13px/1.55 ui-monospace,monospace;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,27%,405px);gap:22px;margin-top:18px}
+.top{justify-content:space-between;flex-wrap:wrap}
+.toolbar{gap:8px;flex-wrap:wrap}
+select{max-width:100%;font-size:14px}
+#package{font-weight:600;min-width:160px}
+#axis{max-width:min(430px,93vw)}
+.figure,aside{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:white}
+.toolbar{justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.legend{gap:10px;flex-wrap:wrap}
+.legend i{display:inline-block;vertical-align:middle;width:19px;border-top:2px solid #587471;margin-right:5px}
+.legend i.dash{border-top-style:dashed}
+.controls{gap:4px}
+.controls button{font-size:14px;padding:5px 10px;min-width:34px}
+#canvas{height:clamp(445px,66vh,880px);overflow:auto;background:radial-gradient(#dce7e3 .8px,transparent 1px) 0 0/19px 19px}
+#canvas img{width:100%;height:100%;display:block;object-fit:contain;object-position:center;padding:12px}
+#note{padding:13px 18px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+aside{align-self:start}
+aside h2{padding:16px 16px 5px}
+#state{width:calc(100% - 32px);margin:7px 16px;color:var(--green)}
+nav{display:flex;border-bottom:1px solid var(--line);padding:0 12px;gap:12px;flex-wrap:wrap}
+nav button{font-size:13px;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 0}
+nav button[aria-pressed=true]{color:var(--green);border-color:var(--green);font-weight:650}
+#list{max-height:calc(66vh - 16px);overflow:auto}
+article{padding:15px 16px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;font-size:14px}
+article:last-child{border:0}
+article b{display:block;color:var(--green);font-size:14px}
+article code{display:block;margin:7px 0;color:#253f42;background:var(--paper);padding:6px 9px;border-radius:5px}
+article .small{margin-top:5px}
+#evidence{margin-top:16px;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:980px){.layout{grid-template-columns:1fr}#canvas{height:56vh}#list{max-height:none}}
+@media(max-width:660px){header,main{padding:14px}.top,header{align-items:flex-start;flex-direction:column}.layout{gap:12px}#axis,#package{width:100%}.toolbar{padding:10px}#canvas{height:47vh}}
+</style>
+<header><b>HolaBrain</b><label>Пакет &nbsp;<select id="package"></select></label></header>
+<main>
+<div class="top">
+<div><h1>Конечный автомат прибора</h1><p id="source"></p></div>
+<select id="axis" aria-label="Группа состояний"></select>
+</div>
+<div class="layout">
+<section class="figure">
+<div class="toolbar">
+<div class="legend"><span><i></i>Действие</span><span><i class="dash"></i>Условие</span><span>? &nbsp;Не определено</span></div>
+<div class="controls"><button id="minus" aria-label="Уменьшить">−</button><button id="reset">Вписать</button><button id="plus" aria-label="Увеличить">+</button></div>
+</div>
+<div id="canvas" tabindex="0"><img alt="Граф состояний выбранной группы" id="chart"></div>
+<p id="note"></p>
+</section>
+<aside>
+<h2>Результаты разбора</h2>
+<select id="state" aria-label="Связи узла"></select>
+<nav id="tabs"></nav>
+<div id="list"></div>
+</aside>
+</div>
+<p id="evidence" class="small">Разбор исходников без запуска плагина. Локальное изменение статуса показывает реакцию интерфейса. Для подтверждения перехода прибора нужны наблюдения. Координаты указаны как строка и байтовая колонка.</p>
+</main>
+<script type="application/json" id="data">/*REPORTS*/</script>
+<script>
+const reports=JSON.parse(document.getElementById("data").textContent);
+const el=id=>document.getElementById(id);
+const add=(parent,tag,text,cls="")=>{
+  const child=document.createElement(tag);child.className=cls;child.textContent=text;parent.append(child);return child;
+};
+const locationOf=site=>[site.line+":"+site.column,site.module==null?"":"модуль "+site.module].filter(Boolean).join(" · ");
+const pair=([k,v])=>k+"="+v;
+function zoom(factor){
+  const img=el("chart"),box=el("canvas");
+  const width=factor?Math.max(1,Math.min(8,(img.width/box.clientWidth)*factor)):1;
+  img.style.width=width*100+"%";img.style.height=width*100+"%";
+  if(!factor)box.scrollTo(0,0);
+}
+el("plus").onclick=()=>zoom(1.4);
+el("minus").onclick=()=>zoom(1/1.4);
+el("reset").onclick=()=>zoom(0);
+function fill(reset=true){
+  const report=reports[el("package").selectedIndex];
+  const {graph,groups}=report;
+  const group=groups[el("axis").selectedIndex];
+  el("list").replaceChildren();el("tabs").replaceChildren();
+  el("canvas").hidden=!group;
+  el("state").hidden=!group;
+  if(!group){
+    el("source").textContent="Нет распознанных состояний";
+    el("note").textContent="Проверьте синтаксис и способ хранения состояний в исходнике.";
+    return;
+  }
+  if(reset){
+    el("state").replaceChildren();
+    add(el("state"),"option","Все узлы").value="";
+    for(const k of group.keys)add(el("state"),"option",graph.states[k].name).value=k;
+  }
+  const key=el("state").value;
+  const contains=k=>group.keys.includes(k);
+  const title=k=>graph.states[k]?.name||"?";
+  const actions=graph.transitions.filter(t=>contains(t.source)||(!t.source&&contains(t.target)));
+  const rules=graph.rules.map((r,i)=>({...r,n:i+1})).filter(r=>contains(r.target));
+  const links=actions.filter(t=>!key||t.source===key||t.target===key);
+  const tests=rules.filter(r=>!key||r.target===key);
+  el("source").textContent=graph.sources[group.source].file+" · "+group.keys.length+" сост. · "+actions.length+" действ.";
+  if(reset){
+    el("chart").src="data:image/svg+xml;base64,"+group.image;
+    zoom(0);
+  }
+  el("note").textContent=actions.length?"Сплошная стрелка показывает действие обработчика. Знак вопроса отмечает неизвестное состояние или вычисляемое значение команды.":rules.length?"Здесь видны правила вычисления состояния. Направление перехода между состояниями не установлено.":"В коде найдены значения. Порядок их перечисления не задаёт переходов.";
+  const kinds={priority:"По приоритету",override:"Вложенная запись",mapping:"Преобразование",binding:"Локальная переменная"};
+  const tabs=[
+    ["Действия",links,(a,t)=>{
+      add(a,"b",title(t.source)+" → "+title(t.target));
+      if(t.guard)add(a,"div","Условие · "+t.guard,"mono");
+      if(Object.keys(t.command).length)add(a,"code",Object.entries(t.command).map(pair).join("  "));
+      add(a,"div",t.event+" · "+locationOf(t.at),"small");
+      for(const w of t.writes)add(a,"div","Запись "+title(w.state)+" · "+locationOf(w.at),"small");
+    }],
+    ["Правила",tests,(a,r)=>{
+      add(a,"b",r.n+". "+title(r.target));
+      add(a,"code",r.guard==="otherwise"?"По умолчанию":r.guard);
+      add(a,"div",kinds[r.kind]+" · "+locationOf(r.at),"small");
+    }],
+    ["Узлы",key?[key]:group.keys,(a,key)=>{
+      const s=graph.states[key];
+      add(a,"b",s.name);
+      if(s.label)add(a,"code",s.label);
+      add(a,"div",locationOf(s.at),"small");
+      if(s.code_at)add(a,"div","Код "+s.code+" · "+locationOf(s.code_at),"small");
+    }]
+  ];
+  for(const [name,items,render] of tabs){
+    if(!items.length)continue;
+    const button=add(el("tabs"),"button",name+" "+items.length);
+    button.onclick=()=>{
+      for(const other of el("tabs").children)other.setAttribute("aria-pressed",other===button);
+      el("list").replaceChildren();el("list").scrollTop=0;
+      for(const item of items)render(add(el("list"),"article",""),item);
+    };
+  }
+  el("tabs").firstElementChild?.click();
+}
+function loadPackage(){
+  el("axis").replaceChildren();
+  for(const g of reports[el("package").selectedIndex].groups)
+    add(el("axis"),"option",g.source+" / "+g.axis);
+  fill();
+}
+for(const r of reports)add(el("package"),"option",r.name);
+el("state").onchange=()=>fill(false);
+el("package").onchange=loadPackage;el("axis").onchange=fill;loadPackage();
+</script>
+</html>

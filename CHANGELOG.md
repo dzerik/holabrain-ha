@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate [partial state machines](docs/plugin-analysis.md#state-machines) from
+  React Native, Weex and Lua sources. Browse the local rules, actions and
+  source locations in Markdown or an offline HTML report.
 - Contributors can [inspect local appliance plugins](docs/plugin-analysis.md),
   compare field names across versions and check them against Home Assistant
   diagnostics offline. The tool runs separately from Home Assistant.

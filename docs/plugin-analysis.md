@@ -59,3 +59,46 @@ by role. Moving a module or changing the registry alone produces no field change
 Renamed variables, computed properties and indirect calls can change what the analyzer
 recognizes. The unresolved count covers calls to `sendDeviceCommands` with no identifiable
 keys. Inspect the original sites before drawing conclusions about firmware or support.
+
+## State machines
+
+The separate `plugin_fsm` command reads only the supplied plugin files. It does
+not import HA, use the device registry, execute plugin code or contact a service.
+Supply a single category per report. You can combine an unpacked React Native or
+Weex folder with a Lua codec, or inspect a single `.js`, `.bundle` or `.lua` file.
+Use a new output directory for each run.
+
+```bash
+python -m scripts.plugin_fsm /path/to/0xE1 /path/to/dishwasher.lua --out build/fsm/0xE1
+python -m scripts.plugin_fsm /path/to/0xDB --out build/fsm/0xDB
+```
+
+Open `report.md` for the diagrams and references. Each `.mmd` file covers one
+state variable, such as the main status or cycle phase. For an optional self-contained
+HTML explorer, install Mermaid CLI (`mmdc`) locally and run the following command.
+Use `--puppeteer browser.json` if Mermaid CLI needs a local browser configuration.
+
+```bash
+python -m scripts.plugin_fsm.viewer build/fsm/0xE1 build/fsm/0xDB --out build/fsm/index.html
+```
+
+### Reading graph.json
+
+- `sources` identifies input files by name and SHA-256. A location (`at`) has
+  one-based line and UTF-8 byte column, plus the Metro module ID when available.
+- `states` groups labels by source and variable. A code in a lookup table or
+  an equality test is evidence for a value. Its position in the table implies no edge.
+- `rules` describes local predicates and decoder mappings. Priority rules follow
+  source order. The fallback runs if none match. Nested overrides can be unreachable
+  under earlier conditions. Conditions can omit enclosing guards.
+- `transitions` records a source, event, guard, command, ordered local writes
+  and final predicted target where recoverable. A missing endpoint is `null`.
+  A question mark in a command marks a computed field. Filtering can change a payload.
+
+The analyzer recognizes selected JS comparisons and assignments, Metro enum tables,
+ternary reducers and switch handlers, plus Lua equality branches and literal mappings.
+Names stay separate across source files. A codec can describe a family of devices.
+No model-specific availability or physical transition is inferred. Indirect calls,
+dynamic lookups, asynchronous callbacks, other reducers and unsupported syntax can
+leave gaps. Compare traces from the same appliance before promoting any finding
+to a device rule.

@@ -11,3 +11,4 @@ ruff
 # Static analysis of local plugin bundles, only used in scripts/ and tests/.
 tree-sitter>=0.25,<0.28
 tree-sitter-javascript>=0.25,<0.26
+tree-sitter-lua>=0.5,<0.6
