@@ -18,13 +18,15 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.exceptions import ServiceValidationError
 
 from .entity import HolabrainEntity
-from .generic import generic_status_keys
+from .generic import HIDDEN_LIFETIME_COUNTERS, generic_status_keys
 from .registry import get_category, referenced_keys
 
 _LOGGER = logging.getLogger(__name__)
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,79}")
 _HIDDEN = re.compile(
-    r"token|password|credential|secret|account|serial|ssid|email|deviceId|thingCode|applianceId|userName|deviceSN",
+    r"token|password|credential|secret|account|serial|ssid|email|deviceId|thingCode|applianceId|"
+    r"userName|deviceSN|clientId|userId|apiKey|accessKey|privateKey|macAddress|applianceCode|"
+    r"mobilePhone|^imei$|^uuid$|^sn$|^ip$",
     re.I,
 )
 _CONTROLS = {"switch", "number", "select"}
@@ -38,7 +40,7 @@ _ATTRIBUTES = {
 
 
 def _key(k: str) -> bool:
-    return isinstance(k, str) and bool(_KEY.fullmatch(k)) and not _HIDDEN.search(k)
+    return isinstance(k, str) and bool(_KEY.fullmatch(k)) and not _HIDDEN.search(k.replace("_", ""))
 
 
 def _text(s: Any) -> bool:
@@ -106,11 +108,12 @@ def _parse(raw: dict) -> tuple[tuple, dict]:
     device = raw["device"]
     kind, model, subtype, protocol = (device[k] for k in ("type", "model", "subtype", "protocol"))
     if (
-        raw["schema"] != 1
+        type(raw["schema"]) is not int
+        or raw["schema"] != 1
         or not re.fullmatch("0x[0-9A-F]{2}", kind)
         or not re.fullmatch("[a-zA-Z0-9]{8}", model)
         or (subtype is not None and not re.fullmatch("[a-zA-Z0-9_-]{1,24}", subtype))
-        or (protocol is not None and type(protocol) is not int)
+        or (protocol is not None and (type(protocol) is not int or protocol < 0))
     ):
         raise ValueError("Invalid identity")
     entities = raw["entities"]
@@ -172,7 +175,7 @@ class GeneratedProfiles:
             if not entries or not state:
                 continue
             category = get_category(device.device_type)
-            mapped = referenced_keys(category) if category else set()
+            mapped = referenced_keys(category) | HIDDEN_LIFETIME_COUNTERS if category else set()
             for key, spec in entries.items():
                 if (
                     _ATTRIBUTES[spec["platform"]] != attribute

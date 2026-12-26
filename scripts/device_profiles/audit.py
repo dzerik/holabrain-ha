@@ -1,9 +1,16 @@
 """Offline profile review. The hand-written registry is an optional post-build reference."""
 
+import json
 from collections import Counter
 
 from .model import LEVELS, validate
 from .project import project
+
+
+def _section(profile: dict, name: str):
+    if name == "commands":
+        return sorted(json.dumps(c, sort_keys=True) for c in profile[name])
+    return profile[name]
 
 
 def _diff(new: dict, old: dict) -> dict:
@@ -42,7 +49,9 @@ def _diff(new: dict, old: dict) -> dict:
         "changed": changed,
         "regressions": regressions,
         "sections_changed": [
-            k for k in ("artifacts", "commands", "capabilities", "warnings") if old[k] != new[k]
+            k
+            for k in ("artifacts", "commands", "capabilities", "warnings")
+            if _section(old, k) != _section(new, k)
         ],
         "behavior_changed": [
             k
@@ -99,6 +108,7 @@ def _gaps(spec, platform: str, prop: dict) -> list[str]:
 
 def _registry(profile: dict) -> dict | None:
     # Never import HA during generation, comparison with an older file, or card export.
+    from custom_components.holabrain.generic import HIDDEN_LIFETIME_COUNTERS
     from custom_components.holabrain.registry import get_category, referenced_keys
 
     category = get_category(profile["device"]["type"])
@@ -131,7 +141,9 @@ def _registry(profile: dict) -> dict | None:
         "review_descriptors": missing,
         "review_state_rules": len(category.states),
         "review_guard_rules": len(category.guard),
-        "eligible_entities": sorted(project(profile)["entities"].keys() - reference),
+        "eligible_entities": sorted(
+            project(profile)["entities"].keys() - reference - HIDDEN_LIFETIME_COUNTERS
+        ),
     }
 
 

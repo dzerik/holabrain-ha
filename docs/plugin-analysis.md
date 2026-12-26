@@ -1,5 +1,8 @@
 # Offline plugin analysis
 
+To combine the resulting graph with device observations and produce HA entities
+and a dashboard, see [Generating a device profile](device-profiles.md).
+
 Run from the repository root in the [development environment](../CONTRIBUTING.md#development-environment).
 The analyzer parses unpacked JavaScript with Tree-sitter. It runs locally, never executes
 the bundle, and makes no requests to the appliance or cloud. Its dependencies stay in the

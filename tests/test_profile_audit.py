@@ -55,6 +55,10 @@ def test_compare_identity_and_regressions():
     assert diff["sections_changed"] == ["commands"]
     assert diff["behavior_changed"] == ["rules"]
     assert not any(audit(new, new)["diff"].values())
+    reordered = copy.deepcopy(new)
+    reordered["commands"].append({"action": "other", "fields": ["power"]})
+    new["commands"].insert(0, {"action": "other", "fields": ["power"]})
+    assert not any(audit(new, reordered)["diff"].values())
     old["device"]["subtype"] = "4"
     with pytest.raises(ValueError, match="identity"):
         audit(new, old)

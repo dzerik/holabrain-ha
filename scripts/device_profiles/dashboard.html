@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Профиль HolaBrain</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f0f5f6; --paper: white; --ink: #143347; --muted: #506977; --line: #d3e1e4;
+  --sea: #006d68; --wash: #d8f3ed; --warn: #a63c18; --bar: #11374a;
+}
+:root.dark {
+  color-scheme: dark;
+  --bg: #0c202a; --paper: #15303e; --ink: #eef9fa; --muted: #b2cbd5; --line: #31505d;
+  --sea: #85ecda; --wash: #134a4a; --warn: #ffb38d; --bar: #112e3c;
+}
+* {box-sizing:border-box; min-width:0}
+[hidden] {display:none!important}
+body {margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 "Segoe UI",system-ui,sans-serif; overflow-wrap:anywhere}
+main,header>div {width:min(1140px,93%); margin:auto}
+header {background:var(--bar); color:white}
+header>div,.row,.tools,nav {display:flex; align-items:center; gap:12px}
+header>div {padding:14px 0}
+header strong {font-size:20px; letter-spacing:-.7px}
+header span {margin-left:auto; font-size:14px; color:#bcd8e4}
+button,input,select {font:inherit; border:1px solid var(--line); padding:10px 12px; border-radius:9px; background:var(--paper); color:var(--ink)}
+button,select,summary,label {cursor:pointer}
+button {display:inline-flex; justify-content:center; align-items:center; gap:8px; font-size:14px; font-weight:600}
+button:hover {border-color:var(--sea)}
+button:disabled {opacity:.55; cursor:default}
+:focus-visible {outline:3px solid #009fbe; outline-offset:3px}
+#theme {background:transparent; color:white; border-color:#577482; padding:9px}
+svg {width:20px; height:20px; flex:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; fill:none}
+#brand {width:32px; height:32px; color:#74e6d5}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(28px,4vw,43px); letter-spacing:-.04em; line-height:1.15}
+h2 {font-size:20px; letter-spacing:-.02em}
+p,small,code,.sub {color:var(--muted); font-size:14px}
+small,code {display:block}
+code,textarea,input[type=text] {font:14px/1.5 ui-monospace,Consolas,monospace}
+.title {margin:32px 0 24px; flex-wrap:wrap; justify-content:space-between}
+#meta {margin-top:7px}
+nav {gap:3px; border:1px solid var(--line); border-radius:11px; background:var(--paper); padding:3px}
+nav button {border:none}
+nav [aria-pressed=true],.primary {background:var(--sea); color:var(--paper)}
+.layout {display:grid; grid-template-columns:minmax(0,1.65fr) minmax(345px,1fr); align-items:start; gap:24px; padding-bottom:40px}
+section,aside {background:var(--paper); border:1px solid var(--line); border-radius:18px}
+section>div,aside {padding:20px}
+.tools {gap:10px; padding-bottom:12px}
+#search {flex:1}
+#count {padding:0 20px 14px}
+label {display:block; font-size:14px; color:var(--muted); margin:0 20px 14px}
+input[type=checkbox] {width:17px; height:17px; vertical-align:middle; accent-color:var(--sea); margin:0 6px 2px 0}
+#list {padding:0}
+article {padding:16px 20px; border-top:1px solid var(--line)}
+article .row {display:grid; grid-template-columns:34px minmax(0,1fr) 42%}
+.icon {color:var(--sea); background:var(--wash); padding:7px; border-radius:50%; display:grid; place-items:center}
+input[type=text] {width:100%; padding:10px; background:var(--bg)}
+input::placeholder {color:var(--muted); opacity:1}
+input[aria-invalid=true] {border-color:var(--warn)}
+summary {color:var(--muted); font-size:14px; padding-top:9px}
+summary:hover,.good {color:var(--sea)}
+.warn {color:var(--warn); font-weight:600}
+article details {padding-left:46px}
+details p {margin-top:6px}
+aside {position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto}
+aside h2 {margin-bottom:8px}
+aside .tools {flex-wrap:wrap; padding:15px 0 0}
+aside button {flex-grow:1}
+#preview {padding:16px; background:var(--wash); border-radius:12px; margin:16px 0; max-height:34vh; overflow:auto}
+#preview div {background:var(--paper); border-radius:10px; padding:10px; margin-top:8px}
+#preview p {color:var(--sea); margin-top:5px}
+textarea {display:block; width:100%; margin-top:10px; resize:vertical; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:8px}
+#notice:not(:empty) {margin-top:12px}
+#stats {margin:10px 0}
+#logic {margin-bottom:20px}
+#logic p {line-height:1.55; padding:6px; border-left:2px solid var(--line); font-size:14px}
+#logic summary {font-weight:600; color:var(--sea)}
+#commands details {margin-top:12px; border-top:1px solid var(--line)}
+#commands summary {font-weight:600; color:var(--ink); overflow-wrap:anywhere}
+#commands summary small {font-weight:400; margin-left:6px; color:var(--muted)}
+.access {color:var(--sea); text-align:right}
+@media (max-width:570px) {.access {text-align:left}}
+#jump {display:none}
+@media (max-width:880px) {
+  .layout {grid-template-columns:1fr; gap:16px}
+  aside {position:static; max-height:none}
+  #jump {display:block; color:var(--sea); font-size:14px; margin:0 0 12px}
+  .title {margin:20px 0 14px}
+}
+@media (max-width:570px) {
+  article,section>div,aside {padding:14px}
+  #count {padding:0 14px 14px}
+  label {margin-left:14px}
+  .tools {flex-wrap:wrap}
+  #search {flex-basis:100%}
+  #filter,nav {width:100%}
+  nav button {flex:1; padding-inline:5px}
+  article .row {grid-template-columns:34px 1fr; row-gap:8px}
+  article .row>*:last-child {grid-column:2}
+  header span {font-size:12px}
+  input[type=text] {font-size:16px}
+}
+</style>
+</head>
+<body>
+<header><div>
+  <svg id="brand" aria-hidden="true" viewBox="0 0 28 28"><path d="M3 23V11l11-8 11 8v12H3M9 17h4v-6m0 6h6v-3"/><circle cx="13" cy="10" r="1"/><circle cx="19" cy="13" r="1"/></svg>
+  <strong>HolaBrain</strong><span>Офлайн</span>
+  <button id="theme" title="Сменить тему" aria-label="Тёмная тема">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/></svg>
+  </button>
+</div></header>
+<main>
+  <noscript>Для просмотра профиля включите JavaScript в браузере.</noscript>
+  <div class="row title">
+    <div><h1 id="model"></h1><p id="meta"></p></div>
+    <nav aria-label="Вид профиля">
+      <button id="card">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 14h5"/></svg>
+        Карточка
+      </button>
+      <button id="study">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20v-7m8 7V4m8 16V9" stroke-width="3"/></svg>
+        Исследование
+      </button>
+    </nav>
+  </div>
+  <a id="jump" href="#panel"></a>
+  <div class="layout">
+    <section aria-label="Функции устройства">
+      <div class="tools">
+        <input id="search" type="search" aria-label="Поиск функций и команд" placeholder="Название, ключ или источник">
+        <select id="filter" aria-label="Фильтр функций">
+          <option value="all">Все функции</option>
+          <option value="confirmed">Подтверждённые</option>
+          <option value="conflict">С конфликтами</option>
+          <option value="write">С записью</option>
+          <option value="codec">Поля кодека</option>
+          <option value="other">Остальные поля</option>
+          <option value="bound">В карточке</option>
+          <option value="errors">Ошибки привязки</option>
+        </select>
+      </div>
+      <p id="count" role="status"></p>
+      <label id="manualLabel"><input id="manual" type="checkbox">Показать поля без платформы для ручной привязки датчиков</label>
+      <div id="list"></div>
+      <div id="empty"></div>
+    </section>
+    <aside id="panel" tabindex="-1">
+      <div id="builder">
+        <h2>Карточка Lovelace</h2>
+        <p>Укажите entity_id существующих сущностей Home Assistant. Браузер проверяет только формат и домен. Изменения хранятся до перезагрузки страницы.</p>
+        <div id="preview"></div>
+        <p>Добавьте карточку вручную на панели Home Assistant и вставьте JSON в редактор кода.</p>
+        <div class="tools">
+          <button id="copy">Копировать JSON</button>
+          <button class="primary" id="save">Скачать card.json</button>
+        </div>
+        <p id="notice" role="status"></p>
+        <details id="config">
+          <summary>Конфигурация</summary>
+          <textarea id="json" aria-label="JSON карточки" readonly rows="8"></textarea>
+        </details>
+      </div>
+      <div id="research">
+        <h2>Поведение</h2>
+        <p id="stats"></p>
+        <div id="logic"></div>
+        <h2 id="actions"></h2>
+        <p>Команды показаны для изучения. Запуск отключён, в карточку они не попадут.</p>
+        <div id="commands"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+<script type="application/json" id="profile">@@PROFILE@@</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings} =
+  JSON.parse($("profile").textContent);
+const levels = {
+  discovered:"Найдено", described:"Описано", reproduced:"Воспроизведено",
+  observed:"Наблюдалось", confirmed:"Подтверждено"
+};
+const types = {
+  boolean:"Да / нет", integer:"Целое", number:"Число", string:"Строка",
+  enum:"Список", unknown:"Тип неизвестен"
+};
+const accessNames = {read:"чтение", write:"запись"};
+const domains = new RegExp("^" + objectId + "$");
+const join = parts => parts.filter(x => x != null && x !== "").join(" · ");
+const amount = (f) => fields.filter(f).length;
+const conflict = f => f.conflicts.length > 0;
+const manual = f => !f.platform && f.domains.length > 0;
+const confirmed = f => f.verification === "confirmed";
+const writable = f => f.access.includes("write");
+const predicates = {
+  all:()=>true, confirmed, conflict, write:writable, bound:f=>f.bound,
+  codec:f=>f.key.startsWith("lua."), other:f=>!f.key.startsWith("lua."),
+  errors:f=>f.error?.textContent
+};
+
+function add(parent, tag, text="", cls="") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = cls;
+  parent.append(element);
+  return element;
+}
+
+function icon(parent, f) {
+  const wrap = add(parent, "span", "", "icon");
+  wrap.setAttribute("aria-hidden", "true");
+  const fragment = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  fragment.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS(fragment.namespaceURI, "path");
+  const shapes = {
+    boolean:"M8 6h8a6 6 0 1 1 0 12H8A6 6 0 1 1 8 6M16 10a2 2 0 1 1 0 4 2 2 0 1 1 0-4",
+    enum:"M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
+    string:"M4 7V5h16v2m-8-2v14m-4 0h8"
+  };
+  path.setAttribute("d", shapes[f.type] || "M4 18a9 9 0 1 1 16 0M12 15l4-6M5 10l2 1m5-6v2");
+  fragment.append(path);
+  wrap.append(fragment);
+}
+
+function showField(f, i) {
+  f.row = add($("list"), "article");
+  const head = add(f.row, "div", "", "row");
+  icon(head, f);
+  const label = add(head, "div");
+  add(label, "strong", f.name);
+  add(label, "code", f.key);
+  const control = add(head, "div");
+  if (f.domains.length) {
+    const input = f.input = add(control, "input");
+    input.type = "text";
+    input.placeholder = f.domains.map(d => d + ".…").join(" / ");
+    input.value = f.entity || "";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "entity_id для " + f.name);
+    f.error = add(control, "small", "", "warn");
+    f.error.id = "error-" + i;
+    input.setAttribute("aria-describedby", f.error.id);
+    input.addEventListener("input", update);
+    input.addEventListener("change", filter);
+  }
+  const access = f.access.map(a => accessNames[a]);
+  f.info = add(control, "small", join([f.key.startsWith("lua.") ? "Кодек" : f.platform, ...access]), "access");
+  const details = f.details = add(f.row, "details");
+  const status = join([
+    levels[f.verification], conflict(f) ? "Конфликт" : "", "Источников " + f.sources.length
+  ]);
+  add(details, "summary", status, conflict(f) ? "warn" : confirmed(f) ? "good" : "");
+  add(details, "p", join([types[f.type], f.unit, ...access, f.platform]));
+  if (f.range.min != null || f.range.max != null) {
+    add(details, "p", join([
+      "Диапазон " + (f.range.min ?? "?") + " … " + (f.range.max ?? "?"),
+      f.range.step != null ? "шаг " + f.range.step : ""
+    ]));
+  }
+  for (const [value, name] of Object.entries(f.options)) add(details, "p", value + " — " + name);
+  if (f.on != null) add(details, "p", "Включено " + f.on + " · выключено " + f.off);
+  for (const [k,v] of Object.entries(f.when)) add(details, "p", "Доступно при " + k + " = " + v);
+  for (const note of f.conflicts) add(details, "p", note, "warn");
+  for (const s of f.sources) {
+    add(details, "p", join([s.kind, s.evidence, accessNames[s.access], levels[s.level]]));
+  }
+}
+
+let studying = false;
+function filter() {
+  const query = $("search").value.toLowerCase().trim();
+  const matches = predicates[$("filter").value];
+  let visible = 0;
+  for (const f of fields) {
+    const searchable = join([f.name, f.key, f.platform, f.details.textContent, f.input?.value, f.info.textContent]);
+    f.row.hidden = !matches(f) || !searchable.toLowerCase().includes(query) ||
+      (!studying && manual(f) && !$("manual").checked && !f.input?.value);
+    if (!f.row.hidden) visible++;
+  }
+  $("count").textContent = "Показано " + visible + " из " + fields.length +
+    ". Подтверждено " + amount(confirmed) + ". Конфликтов " + amount(conflict) + ".";
+  $("empty").hidden = visible !== 0;
+  $("empty").textContent = !fields.length ? "В профиле пока нет функций." :
+    "Совпадений нет. Измените фильтр или поисковый запрос.";
+  let actions = 0;
+  for (const command of $("commands").children) {
+    command.hidden = !command.textContent.toLowerCase().includes(query);
+    if (!command.hidden) actions++;
+  }
+  $("actions").textContent = "Команды (" + actions + " из " + commands.length + ")";
+  for (const group of $("logic").querySelectorAll("details")) {
+    let matched = 0;
+    for (const item of group.querySelectorAll("p")) {
+      item.hidden = !item.textContent.toLowerCase().includes(query);
+      if (!item.hidden) matched++;
+    }
+    group.hidden = !matched;
+  }
+}
+
+function update() {
+  const counts = new Map();
+  for (const f of fields) {
+    f.id = f.input?.value.trim();
+    if (f.id) counts.set(f.id, (counts.get(f.id) || 0) + 1);
+  }
+  let invalid = 0;
+  const cards = [];
+  for (const f of fields) {
+    if (!f.input) continue;
+    const [domain, object, ...extra] = f.id.split(".");
+    const valid = f.domains.includes(domain) && object && domains.test(object) &&
+      !extra.length && f.id.length <= 255;
+    const error = !f.id ? "" : !valid ? "Нужен " + f.input.placeholder :
+      counts.get(f.id) > 1 ? "Этот entity_id уже указан" : "";
+    f.error.textContent = error;
+    f.input.setAttribute("aria-invalid", String(!!error));
+    if (error) invalid++;
+    f.bound = !!f.id && !error;
+    if (f.bound) cards.push({...tile, entity:f.id, name:f.name});
+  }
+  $("preview").replaceChildren();
+  add($("preview"), "strong", template.title);
+  if (!cards.length) add($("preview"), "p", fields.some(f => f.input) ?
+    "Шаблон без привязок. В нём только инструкция." : hint.content);
+  for (const card of cards) {
+    const item = add($("preview"), "div");
+    add(item, "b", card.name);
+    add(item, "code", card.entity);
+  }
+  $("notice").textContent = invalid ?
+    "Исправьте ошибки (" + invalid + "). Найти их поможет фильтр «Ошибки привязки»." : "";
+  $("save").disabled = $("copy").disabled = invalid > 0;
+  $("json").value = invalid ? "" : JSON.stringify({...template, cards:cards.length ? cards : [hint]}, null, 2) + "\n";
+}
+
+function mode(research) {
+  studying = research;
+  $("card").setAttribute("aria-pressed", String(!studying));
+  $("study").setAttribute("aria-pressed", String(studying));
+  $("builder").hidden = studying;
+  $("research").hidden = !studying;
+  $("manualLabel").hidden = studying || !amount(manual);
+  $("jump").textContent = studying ? "К командам" : "К выгрузке карточки";
+  for (const f of fields) {
+    f.details.open = false;
+    f.info.textContent = studying ? join([f.key.startsWith("lua.") ? "Кодек" : f.platform,
+      ...f.access.map(a => accessNames[a])]) : "Привязка недоступна";
+    if (f.input) {
+      f.input.hidden = f.error.hidden = studying;
+      f.info.hidden = !studying;
+    }
+  }
+  filter();
+}
+
+function theme(dark) {
+  document.documentElement.classList.toggle("dark", dark);
+  $("theme").setAttribute("aria-pressed", String(dark));
+}
+theme(matchMedia("(prefers-color-scheme: dark)").matches);
+$("theme").onclick = () => theme(!document.documentElement.classList.contains("dark"));
+$("card").onclick = () => mode(false);
+$("study").onclick = () => mode(true);
+$("search").oninput = $("filter").onchange = $("manual").onchange = filter;
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("json").value);
+    $("notice").textContent = "JSON скопирован.";
+  } catch {
+    $("config").open = true;
+    $("json").select();
+    $("notice").textContent = "Скопируйте выделенный JSON вручную.";
+  }
+};
+$("save").onclick = () => {
+  const link = document.createElement("a");
+  link.download = "card.json";
+  link.href = URL.createObjectURL(new Blob([$("json").value], {type:"application/json"}));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+
+document.title = template.title;
+$("model").textContent = device.model || "Профиль устройства";
+$("meta").textContent = join(["Тип " + device.type, device.subtype ? "Подтип " + device.subtype : ""]);
+$("stats").textContent = join(["Состояний " + behavior.states, "Правил " + behavior.rules,
+  "Переходов " + behavior.transitions]);
+for (const warning of warnings) add($("logic"), "p", warning, "warn");
+function group(title, rows) {
+  if (!rows.length) return;
+  const section = add($("logic"), "details");
+  add(section, "summary", title);
+  for (const row of rows) add(section, "p", row);
+}
+group("Группы состояний", Object.entries(axes).map(([k, values]) => k + " — " + values.join(", ")));
+group("Правила выбора", rules.map(r => join([r.kind, r.guard, r.target])));
+group("Переходы в интерфейсе", transitions.map(t =>
+  join([t.event, t.guard, t.source, t.target && "в " + t.target, t.kind])));
+for (const command of commands) {
+  const details = add($("commands"), "details");
+  const keys = command.fields || [];
+  const label = keys.length ? keys.slice(0, 2).join(", ") +
+    (keys.length > 2 ? " +" + (keys.length - 2) : "") : command.action;
+  const title = add(details, "summary", label);
+  const kind = command.action === "experiment" ?
+    (command.source === "lua_probe" ? "Проба Lua" : "Проба JS") : command.action;
+  if (kind !== label) add(title, "small", kind);
+  if (command.fields?.length) add(details, "p", "Поля — " + command.fields.join(", "));
+  if (command.requires?.length) add(details, "p", "Требования — " + command.requires.join(", "));
+  add(details, "p", join([command.source, command.evidence]));
+}
+fields.forEach(showField);
+update();
+mode(!fields.some(f => f.platform || f.entity));
+</script>
+</body>
+</html>

@@ -88,6 +88,35 @@ async def test_profile_integration(tmp_path, hass, setup_integration, cloud, ent
         assert hass.states.get(entity(platform, key)).state == state
     assert float(hass.states.get(entity("sensor", "reading")).state) == 20
     assert entity("sensor", "missing") is None
+    bindings = {
+        key: entity(platform, key)
+        for platform, key in (
+            ("sensor", "reading"),
+            ("binary_sensor", "door"),
+            ("switch", "boost"),
+            ("number", "level"),
+            ("select", "zone"),
+        )
+    }
+    ids = tmp_path / "ids.json"
+    ids.write_text(json.dumps(bindings))
+    output = tmp_path / "lovelace"
+    assert (
+        main(
+            [
+                "dashboard",
+                str(tmp_path / "export/profile.json"),
+                "--out",
+                str(output),
+                "--entities",
+                str(ids),
+            ]
+        )
+        == 0
+    )
+    cards = json.loads((output / "card.json").read_text())["cards"]
+    assert {tile["entity"] for tile in cards} == set(bindings.values())
+    assert all(hass.states.get(tile["entity"]) is not None for tile in cards)
     for platform, key, service, data, expected in [
         ("switch", "boost", "turn_on", {}, "1"),
         ("select", "zone", "select_option", {"option": "Both"}, "2"),
@@ -105,6 +134,23 @@ async def test_wrong_subtype_never_materializes(tmp_path, setup_integration, clo
     cloud.devices[-1]["subType"] = 5
     assert await setup_integration()
     assert entity_id_of("switch", CODE + "_generated_boost") is None
+
+
+async def test_profile_respects_modelled_category_exclusions(
+    tmp_path, setup_integration, cloud, entity_id_of
+):
+    profile = _build(tmp_path)
+    raw = json.loads(profile.read_text())
+    raw["device"]["type"] = "0xE1"
+    raw["pending"] = ["power", "totalWater", "newValue"]
+    profile.write_text(json.dumps(raw))
+    cloud.devices.append({**device_entry(CODE, "Test", "0xE1", MODEL), "subType": 3})
+    cloud.capabilities[MODEL] = []
+    cloud.states[CODE] = {"online": 1, "power": "0", "totalWater": 12, "newValue": 45}
+    assert await setup_integration()
+    assert entity_id_of("sensor", CODE + "_generated_newValue")
+    for key in ("power", "totalWater"):
+        assert entity_id_of("sensor", CODE + "_generated_" + key) is None
 
 
 def test_reject_duplicate_and_unverified(tmp_path):

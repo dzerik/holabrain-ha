@@ -5,6 +5,27 @@ import hashlib
 import pytest
 from scripts.device_profiles.collect import add_cloud, add_plugins, add_probe, snapshots
 from scripts.device_profiles.model import Profile, device_id
+from scripts.device_profiles.semantics import resolve
+
+
+def test_ha_capability_cache_and_inconsistent_sources():
+    p = Profile(device_id("0xF9", "TEST0001"))
+    sample = {
+        "device_type": "0xF9",
+        "model": "TEST0001",
+        "status": {"mode": "1"},
+        "capabilities": {
+            "features": ["modelValue"],
+            "device_type": "0xF9",
+            "params": {"modelValue": [{"auto": "1"}, {"cool": "2"}]},
+        },
+    }
+    resolve(p, snapshots(p, sample))
+    assert p.data["properties"]["mode"]["options"] == {"1": "auto", "2": "cool"}
+    with pytest.raises(ValueError, match="Conflicting"):
+        add_cloud(p, {"module": [{"modelValue": [{"other": "1"}]}]})
+    with pytest.raises(ValueError, match="Mismatched"):
+        add_cloud(p, {"device_type": "0xA1", "features": [], "params": {}})
 
 
 def test_plugin_and_experiment(tmp_path):

@@ -616,6 +616,9 @@ enforces that it never imports Home Assistant.
 
 ## Development
 
+To investigate another model, [generate a device profile](docs/device-profiles.md)
+from offline evidence, compare it with the registry and export a Lovelace card.
+
 ```bash
 pip install -r requirements_test.txt
 pytest                                   # all tests, with coverage

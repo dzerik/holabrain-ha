@@ -1,0 +1,7 @@
+{
+  "temp": "sensor.demo_temp",
+  "ready": "binary_sensor.demo_ready",
+  "mode": "select.demo_mode",
+  "level": "number.demo_level",
+  "power": "switch.demo_power"
+}

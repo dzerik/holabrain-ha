@@ -5,8 +5,10 @@ import json
 import re
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .collect import add_cloud, add_plugins, add_probe, snapshots
+from .dashboard import export_dashboard
 from .model import Profile, device_id, read_json, validate, write_json
 from .project import project
 from .semantics import resolve
@@ -87,7 +89,10 @@ def compile_profile(args: argparse.Namespace) -> dict:
         add_probe(p, result)
         if result.get("failed_runs") or result.get("truncated"):
             p.data["warnings"].append(f"{result['engine']}: incomplete experiment")
+        if result.get("runs") == 0:
+            p.data["warnings"].append(f"{result['engine']}: no handler executed")
     resolve(p, samples, trace)
+    p.data["commands"].sort(key=lambda c: json.dumps(c, sort_keys=True))
     validate(p.data)
     return p.data
 
@@ -104,7 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     for key in ("codec", "diagnostics", "cloud", "probe"):
         build.add_argument("--" + key, type=Path, action="append", default=[])
     build.add_argument("--probe-js", action="store_true", help="Opt into isolated JS experiments")
-    build.add_argument("--out", type=Path, required=True)
+    dashboard = commands.add_parser("dashboard", help="Export offline explorer and Lovelace card")
+    dashboard.add_argument("profile", type=Path)
+    for subcommand in (build, dashboard):
+        subcommand.add_argument(
+            "--entities", type=Path, help="JSON mapping from field to entity_id"
+        )
+        subcommand.add_argument("--out", type=Path, required=True)
     check = commands.add_parser("check", help="Audit a profile after independent generation")
     check.add_argument("profile", type=Path)
     check.add_argument("--against", type=Path, help="Older profile for the same device identity")
@@ -127,11 +138,23 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.out.exists():
             raise ValueError("Choose a new output directory")
-        profile = compile_profile(args)
-        args.out.mkdir(parents=True)
-        write_json(args.out / "profile.json", profile)
-        filename = "ha.json" if profile["device"]["model"] else "ha.draft.json"
-        write_json(args.out / filename, project(profile))
+        generating = args.action == "build"
+        profile = compile_profile(args) if generating else read_json(args.profile)
+        validate(profile)
+        bindings = read_json(args.entities) if args.entities else {}
+        if not isinstance(bindings, dict):
+            raise ValueError("Expected an object mapping fields to entity IDs")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=args.out.parent) as temp:
+            staging = Path(temp)
+            if generating:
+                write_json(staging / "profile.json", profile)
+                filename = "ha.json" if profile["device"]["model"] else "ha.draft.json"
+                write_json(staging / filename, project(profile))
+            export_dashboard(profile, staging, bindings)
+            if args.out.exists():
+                raise ValueError("Choose a new output directory")
+            staging.rename(args.out)
         print(
             f"{args.out}: {len(profile['properties'])} properties, "
             f"{len(profile['commands'])} command groups"

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate offline profile explorers and native Lovelace card layouts with explicit entity bindings.
 - Audit generated profiles offline for field, command, guard and evidence changes, with an optional post-build HA registry comparison.
 - Load local scalar profiles after model matching and require confirmed status changes for controls.
 - Combine partial state machines with units, choices, guards and verified per-code status changes.

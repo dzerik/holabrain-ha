@@ -28,6 +28,15 @@ def _graph(p: Profile, graph: dict) -> None:
         raise ValueError("Unsupported graph version")
     p.data["behavior"] = {k: graph[k] for k in ("states", "rules", "transitions")}
     p.data["artifacts"].update({k: v["sha256"] for k, v in graph["sources"].items()})
+    for state in graph["states"].values():
+        # A screen may only compare a status field with literals. Keep such names
+        # for inspection without treating the literals as an exhaustive wire enum.
+        axis = state.get("axis", "")
+        loc = state.get("at", {})
+        if loc.get("source", "").startswith(("js", "weex")) and re.search(
+            r"(?:^|\.)(?:deviceStatus|statusData|status|appData)\.\w+$", axis
+        ):
+            p.note(axis.rsplit(".", 1)[1], "state_axis", _where(loc))
     for rule in graph["rules"]:
         loc = _where(rule["at"])
         for key in _fields(rule.get("predicate")):
@@ -191,8 +200,10 @@ def add_cloud(p: Profile, raw: dict | list) -> None:
         raw = json.loads(raw)
     if isinstance(raw, list):
         raw = {"module": raw}
+    if raw.get("device_type") and raw["device_type"] != p.data["device"]["type"]:
+        raise ValueError("Mismatched cached capability type")
     features = set()
-    params = {}
+    params = dict(raw.get("params", {}))
     for item in raw.get("module", raw.get("features", [])):
         if valid_key(item):
             features.add(item)
@@ -209,7 +220,11 @@ def add_cloud(p: Profile, raw: dict | list) -> None:
         params["openType"] = config["openType"]
     caps = p.data["capabilities"]
     caps["features"] = sorted(set(caps.get("features", [])) | features)
-    caps.setdefault("params", {}).update(_public_params(params))
+    stored = caps.setdefault("params", {})
+    for key, value in _public_params(params).items():
+        if key in stored and stored[key] != value:
+            raise ValueError(f"Conflicting capability definitions for {key}")
+        stored[key] = value
     for key in features:
         if key in p.data["properties"]:
             p.note(key, "cloud", "module", level="described")
