@@ -19,13 +19,11 @@ import { renderEntityRow } from "./holabrain-controls.js";
 import { formatMinutes } from "../i18n.js";
 import { remainingEntities } from "../ha-registry.js";
 import { choices, extraPicker, finishTime, plannerStyles, programmePicker } from "./dishwasher-planner.js";
+import { dishwasherCycle } from "./dishwasher-cycle.js";
 import { scheduleControl, scheduleStyles } from "./dishwasher-schedule.js";
 import "./holabrain-controls.js";
 import "./holabrain-metric.js";
 import "./holabrain-stage-bar.js";
-
-/** Stage order of a wash cycle; `idle` is not a stage the user waits through. */
-const STAGE_ORDER = ["pre_wash", "main_wash", "rinse", "drying", "finished"];
 
 /** Roles the dedicated sections already render — everything else is "other". */
 const HANDLED_ROLES = [
@@ -60,6 +58,7 @@ const STATUS_TONE = {
   running: "ok",
   finished: "ok",
   paused: "warn",
+  uncertain: "warn",
 };
 
 class HolabrainDishwasherCard extends HolabrainDeviceBase {
@@ -78,6 +77,19 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
 
   willUpdate(changed) {
     super.willUpdate(changed);
+    this._cycle = dishwasherCycle({
+      available: this.isAvailable() && this.stateObj("power")?.state !== "unavailable",
+      power: this.stateOf("power"),
+      fault: this.stateOf("fault"),
+      delayActive: this.attrOf("program_select", "delay_active"),
+      running: this.stateOf("running"),
+      stage: this.stateOf("wash_stage"),
+      options: this.attrOf("wash_stage", "options"),
+      plan: this.attrOf("program_select", "reported_cycle_stages"),
+      draft: this.stateOf("program_select"),
+      remaining: this.numberOf("remaining_time"),
+      unit: this.attrOf("remaining_time", "unit_of_measurement"),
+    });
     if (this._schedule && (
       this._schedule.id !== this.entityIdFor("program_select") ||
       !this.attrOf("program_select", "delay_supported") ||
@@ -184,60 +196,17 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   }
 
   // ── derived appliance status ────────────────────────────────────────────
-  /**
-   * Collapse power / fault / stage / running into the single status the user
-   * cares about, the way the appliance's own display does.
-   */
   get _status() {
-    if (!this.isAvailable()) return "offline";
-    const power = this.stateOf("power");
-    if (power !== null && power !== "on") return "off";
-    const fault = this.stateOf("fault");
-    if (fault !== null && fault !== "none") return "fault";
-    if (this.attrOf("program_select", "delay_active")) return "delay";
-    const stage = this.stateOf("wash_stage");
-    if (stage === "finished") return "finished";
-    if (this.isOn("running")) return "running";
-    // The running switch is unknown outside a cycle and off when paused.
-    if (this.stateOf("running") === "off" || (stage !== null && stage !== "idle")) return "paused";
-    return "standby";
-  }
-
-  get _stages() {
-    const options = this.attrOf("wash_stage", "options");
-    let ids = (
-      Array.isArray(options)
-        ? options.filter((id) => id !== "idle")
-        : STAGE_ORDER
-    ).slice();
-    ids.sort((a, b) => {
-      const ai = STAGE_ORDER.indexOf(a);
-      const bi = STAGE_ORDER.indexOf(b);
-      return (ai < 0 ? STAGE_ORDER.length : ai) - (bi < 0 ? STAGE_ORDER.length : bi);
-    });
-    const plan = this.attrOf("program_select", "reported_cycle_stages");
-    if (Array.isArray(plan) && plan.includes(this.stateOf("wash_stage")) &&
-        plan.every(id => ids.includes(id)) && new Set(plan).size === plan.length) {
-      ids = ids.includes("finished") ? [...plan, "finished"] : plan;
-    }
-    return ids.map((id) => ({
-      id,
-      // Home Assistant translates the enum options for us.
-      label: this.displayOf("wash_stage", this.device, id),
-    }));
+    return this._cycle.status;
   }
 
   // ── sections ────────────────────────────────────────────────────────────
   _renderHero(device, t) {
-    const status = this._status;
-    const minutes = this.numberOf("remaining_time");
-    const running = status === "running" || status === "paused";
-    const programRole = status === "standby" && this.stateOf("program_select") !== null
-      ? "program_select" : "program";
-    const program = this.stateOf(programRole) !== null ? this.displayOf(programRole) : null;
-    const temperature = this.stateOf("temperature") !== null
-      ? this.displayOf("temperature")
-      : null;
+    const {status, minutes, active, programRole} = this._cycle;
+    const program = programRole && this.stateOf(programRole) !== null
+      ? this.displayOf(programRole) : null;
+    const temperature = active && this.stateOf("temperature") !== null
+      ? this.displayOf("temperature") : null;
     return html`
       <div class="hero">
         <svg class="machine" aria-hidden="true" viewBox="0 0 84 94" fill="none"
@@ -262,18 +231,18 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
             </div>
             ${this._renderBadges(t)}
           </div>
-          ${program || (running && temperature) ? html`<div class="subline">
+          ${program || temperature ? html`<div class="subline">
             ${program ? html`<span class="hero-reading">${program}
               <holabrain-copy-button .value=${this.stateOf(programRole)} .hass=${this.hass}
                 .label=${`${t("copy")} ${this.labelOf(programRole)}`}></holabrain-copy-button>
             </span>` : nothing}
-            ${running && temperature ? html`<span class="hero-reading">${temperature}
+            ${temperature ? html`<span class="hero-reading">${temperature}
               <holabrain-copy-button .value=${this.stateOf("temperature")} .hass=${this.hass}
                 .label=${`${t("copy")} ${this.labelOf("temperature")}`}></holabrain-copy-button>
             </span>` : nothing}
           </div>` : nothing}
         </div>
-        ${running && minutes !== null
+        ${minutes !== null
           ? html`<div class="hero-side">
               <holabrain-metric
                 large
@@ -338,15 +307,17 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
   }
 
   _renderStage() {
-    const status = this._status;
-    if (status !== "running" && status !== "paused") return nothing;
-    const stages = this._stages;
-    if (!stages.length) return nothing;
+    const {status, stage, stages} = this._cycle;
+    if (!stage) return nothing;
+    if (!stages.length) {
+      return html`<div class="stage">${this.t("stage")} · ${this.displayOf("wash_stage")}</div>`;
+    }
+    const steps = stages.map(id => ({id, label: this.displayOf("wash_stage", this.device, id)}));
     return html`
       <div class="stage">
         <holabrain-stage-bar
-          .stages=${stages}
-          .current=${this.stateOf("wash_stage") || ""}
+          .stages=${steps}
+          .current=${stage}
           ?paused=${status === "paused"}
         ></holabrain-stage-bar>
       </div>
@@ -358,10 +329,10 @@ class HolabrainDishwasherCard extends HolabrainDeviceBase {
     const running = status === "running";
     const paused = status === "paused";
     const cycleRole = running || paused ? "running" : "start_cycle";
-    const cycle = status === "delay" ? null : this.stateObj(cycleRole);
+    const cycle = ["delay", "uncertain", "offline"].includes(status) ? null : this.stateObj(cycleRole);
     if (!this.hasRole("power") && !cycle) return nothing;
     const powered = this.isOn("power");
-    const available = this.isAvailable();
+    const available = status !== "offline" && this.stateOf("power") !== null;
     // A never-pressed button has state "unknown". Only the running switch needs an on/off value.
     const canAct = cycleRole === "start_cycle"
       ? status === "standby" && cycle?.state !== "unavailable" && !this._schedule

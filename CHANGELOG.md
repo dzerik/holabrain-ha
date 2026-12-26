@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The dishwasher panel and dashboard card show only the stages in the reported
+  cycle. A missing or conflicting plan leaves the current stage visible on its
+  own. An unknown running state during a stage no longer suggests a pause or
+  offers a cycle action.
+- Remaining time and finish estimates respect the HA duration unit. Powering
+  off or losing the power entity clears stale cycle readings from the header.
+
 ## [0.36.2] - 2026-12-26
 
 This release brings programme planning, consumption charts and maintenance
