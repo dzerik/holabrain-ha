@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Profile cards show known values for locked number controls and explain a shared
+  lock once. Profile readings now keep their original field names alongside
+  localized labels in a separate section.
 - The dishwasher panel and dashboard card show only the stages in the reported
   cycle. A missing or conflicting plan leaves the current stage visible on its
   own. An unknown running state during a stage no longer suggests a pause or

@@ -84,5 +84,88 @@ window.runProfileCardChecks = async function () {
   editor.remove();card.remove();
   return "Profile-specific editor, service targets, pending actions, constraints and state changes";
 };
+
+function sampleProfile(type="0xE1") {
+  const scope={type,model:"TEST0001",protocol:1,subtype:null};
+  const fields={},states={},calls=[];
+  const view=document.createElement("holabrain-profile-view");
+  function add(id,role,state,attrs={}) {
+    states[id]={entity_id:id,state,attributes:{holabrain_role:role,...attrs}};
+    if(attrs.holabrain_field) fields[attrs.holabrain_field]=id.split(".")[0];
+    return states[id];
+  }
+  add("sensor.reply","command_status","idle",{holabrain_profile:scope,holabrain_state:"power_off"});
+  add("switch.power","power","off");
+  async function render(language="ru") {
+    const ids=Object.keys(states);
+    view.profile={schema:1,device:scope,fields};
+    view.devices=[{id:"sample",name:"Test",model:scope.model,entityIds:ids,visibleEntityIds:ids}];
+    view.hass={language,states,callService:async(...args)=>calls.push(args)};
+    if(!view.isConnected) document.body.append(view);
+    await view.updateComplete;
+    return view.shadowRoot;
+  }
+  return {scope,add,render,calls};
+}
+
+window.runProfileLockedChecks = async function () {
+  const {add,render,calls}=sampleProfile();
+  const guard={holabrain_blocked:"appliance_off"};
+  const level=add("number.level","rinse_aid_level","2.0",{min:0,max:5,step:1,...guard});
+  add("number.other","water_softener","0",{min:0,max:6,step:1,...guard});
+  const root=await render();
+  const inputs=[...root.querySelectorAll("input")];
+  assert(inputs.length===2 && inputs.every(i=>i.disabled),"Both settings stay locked");
+  assert(inputs[0].valueAsNumber===2 && inputs[1].valueAsNumber===0,"Locked values including zero visible");
+  inputs[0].value="3";
+  inputs[0].dispatchEvent(new Event("change"));
+  assert(calls.length===0,"Blocked input cannot write");
+  level.state="unknown";
+  await render();
+  assert(inputs[0].value==="" && inputs[0].placeholder==="—","Unknown is not a stale value or zero");
+  return "Locked numbers remain readable";
+};
+
+window.runProfileReasonsChecks = async function () {
+  const {add,render}=sampleProfile();
+  add("select.program","program_select","eco",{options:["eco"],holabrain_blocked:"appliance_off"});
+  const zone=add("select.zone","wash_zone","both",{options:["both"],holabrain_blocked:"appliance_off"});
+  const root=await render();
+  assert(root.textContent.split("Питание выключено").length===2,"Shared reason appears once");
+  zone.attributes.holabrain_blocked="child_lock";
+  await render("en");
+  const rows=[...root.querySelectorAll("label")];
+  assert(rows[0].textContent.includes("Power is off") && rows[1].textContent.includes("Child lock"),
+    "Different guards stay with the right controls");
+  return "Shared and distinct guard reasons";
+};
+
+window.runProfileReadingsChecks = async function () {
+  for(const type of ["0xE1","0xDB"]) {
+    const {scope,add,render,calls}=sampleProfile(type);
+    add("sensor.temp","temperature","23",{friendly_name:"Температура"});
+    const reading=add("sensor.wash",null,"0",{holabrain_profile:scope,holabrain_field:"washTemp",
+      friendly_name:"Test Wash temp"});
+    add("sensor.uv",null,"1",{holabrain_profile:scope,holabrain_field:"UV",friendly_name:"Test Uv"});
+    const root=await render();
+    const groups=root.querySelectorAll("details");
+    assert(groups.length===2 && groups[0].textContent.includes("Температура") &&
+      !groups[0].textContent.includes("washTemp"),"Separate ordinary and profile readings");
+    const field=groups[1].querySelector("button");
+    assert(field.textContent.includes("washTemp") && field.textContent.includes("0"),"Original field and value");
+    assert(field.textContent.includes("Температура мойки")===(type==="0xE1"),"Label scoped to dishwasher");
+    let target;
+    root.host.addEventListener("hass-more-info",event=>target=event.detail.entityId);
+    field.click();
+    assert(target==="sensor.wash" && !calls.length,"Open history for the original sensor");
+    await render("en");
+    assert(field.textContent.includes("Wash temp"),"English name retained");
+    reading.attributes.friendly_name="Test Моя подпись";
+    await render();
+    assert(field.textContent.includes("Моя подпись"),"Personal name wins");
+    root.host.remove();
+  }
+  return "Profile keys, labels, isolation and history";
+};
 </script>
 </body></html>

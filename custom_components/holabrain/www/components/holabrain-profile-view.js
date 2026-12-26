@@ -15,6 +15,8 @@ const TEXT = {
     failed:"Command failed", unconfirmed:"Change not confirmed", door_open:"Door open",
     child_lock:"Child lock", appliance_off:"Power is off", appliance_fault:"Appliance fault",
     blocked:"Unavailable in this state", choose:"Choose", apply:"Apply", settings:"Settings",
+    fields:"Profile fields",
+    fieldHint:"Tap a field for its history. A reported value alone does not confirm feature support.",
   },
   ru: {
     ambiguous:"Подходят несколько приборов. Выберите один в редакторе карточки.",
@@ -27,6 +29,24 @@ const TEXT = {
     failed:"Ошибка команды", unconfirmed:"Изменение не подтверждено", door_open:"Дверца открыта",
     child_lock:"Блокировка от детей", appliance_off:"Питание выключено", appliance_fault:"Ошибка прибора",
     blocked:"Недоступно в этом состоянии", choose:"Выбрать", apply:"Применить", settings:"Настройки",
+    fields:"Поля профиля",
+    fieldHint:"Нажмите на поле, чтобы открыть историю. Значение в отчёте ещё не подтверждает поддержку функции.",
+  },
+};
+
+// Display hints only. These names do not establish units, enum meanings or write access.
+const PROFILE_LABELS = {
+  ru: {
+    "0xE1": {
+      UV:"УФ (код)", cleanWaterWash:"Мойка чистой водой", diyWash:"Пользовательская мойка",
+      drawer:"Ящик", dry:"Сушка", humidity:"Влажность", inlet:"Подача воды",
+      orderCountDown:"Обратный отсчёт отсрочки", orderTime:"Время отсрочки",
+      rinseTemp:"Температура ополаскивания", storage:"Хранение",
+      storageRemainTime:"Остаток времени хранения", storageTime:"Время хранения",
+      storagestate:"Состояние хранения", stov:"Код STOV", stovStatus:"Состояние STOV",
+      stovTime:"Время STOV", strength:"Интенсивность", voiceType:"Тип звука",
+      washTemp:"Температура мойки", waterLevel:"Уровень воды", waterState:"Состояние воды",
+    },
   },
 };
 
@@ -102,6 +122,9 @@ class ProfileView extends LitElement {
     button.primary {background:#00746e;color:white;border-color:transparent}
     button.primary:hover:enabled {background:#005e5c}
     button:disabled,input:disabled,select:disabled {opacity:.5;cursor:default}
+    input:disabled,select:disabled {opacity:1;color:var(--muted);-webkit-text-fill-color:currentColor}
+    input[type=number] {text-align:end;font-variant-numeric:tabular-nums}
+    .guard {margin:0 0 8px;color:var(--muted);font-size:14px}
     .notice {background:var(--tint)}
     .warn {background:#fff0d3;color:#704908}
     section,details {border-top:1px solid var(--line)}
@@ -117,8 +140,15 @@ class ProfileView extends LitElement {
     .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px;padding-top:0}
     .grid button {display:block;text-align:left;background:var(--tint);border:none}
     .grid small {font-weight:400;margin:0 0 4px}
+    .fields {padding:0 20px 10px}
+    .fields p {margin:0 0 12px;color:var(--muted);font-size:13px}
+    .fields button {width:100%;display:flex;align-items:center;justify-content:space-between;
+      gap:12px;padding:8px 0;text-align:start;border:0;border-top:1px solid var(--line);border-radius:0}
+    .fields span {font-weight:400}
+    .fields code {display:block;color:var(--muted);font-size:12px;margin-top:2px}
+    .fields b {text-align:end;font-variant-numeric:tabular-nums}
     @container(max-width:390px) {
-      header,.hero,nav,.notice,section,summary,.grid {padding-inline:14px}
+      header,.hero,nav,.notice,section,summary,.grid,.fields {padding-inline:14px}
       .hero {gap:10px;flex-wrap:wrap}
       .hero svg {width:50px}
       .hero strong,.time b {font-size:18px}
@@ -134,7 +164,15 @@ class ProfileView extends LitElement {
 
   _label(row, plan) {
     const name = row.attrs.friendly_name || row.field || row.role || row.domain;
-    return name.startsWith(plan.device.name + " ") ? name.slice(plan.device.name.length+1) : name;
+    const title = name.startsWith(plan.device.name + " ") ? name.slice(plan.device.name.length+1) : name;
+    // Keep explicitly named sensors and translated plugin labels intact.
+    if (row.field && ["sensor","binary_sensor"].includes(row.domain) &&
+        title.replaceAll(" ","").toLowerCase() === row.field.toLowerCase()) {
+      const locale = this.hass.language?.split("-")[0];
+      const labels = PROFILE_LABELS[locale]?.[this.profile.device.type];
+      if (labels && Object.hasOwn(labels,row.field)) return labels[row.field];
+    }
+    return title;
   }
 
   _value(row, value = row?.value) {
@@ -167,10 +205,10 @@ class ProfileView extends LitElement {
     }));
   }
 
-  _control(plan, row) {
+  _control(plan, row, sharedReason) {
     const title = this._label(row,plan);
     const locked = this.busy || row.disabled || ["sending","accepted"].includes(plan.feedback?.state);
-    const reason = row.attrs.holabrain_blocked;
+    const reason = !sharedReason && row.attrs.holabrain_blocked;
     const label = html`<span>${title}${reason ? html`<small>${this.labels[reason] || this.labels.blocked}</small>`:nothing}</span>`;
     if (row.domain === "select") return html`<label class="row">${label}
       <select ?disabled=${locked} aria-label=${title} @change=${e=>{
@@ -182,7 +220,8 @@ class ProfileView extends LitElement {
         ${row.options.map(v=>html`<option value=${v} .selected=${row.value===v}>${this._value(row,v)}</option>`)}
       </select></label>`;
     if (row.domain === "number") return html`<label class="row">${label}
-      <input type="number" aria-label=${title} .value=${row.disabled?"":row.value} min=${row.attrs.min}
+      <input type="number" aria-label=${title} placeholder="—"
+        .value=${Number.isFinite(Number(row.value)) ? row.value : ""} min=${row.attrs.min}
         max=${row.attrs.max} step=${row.attrs.step} ?disabled=${locked} @change=${e=>{
           const v=e.target.valueAsNumber;
           e.target.value=row.value;
@@ -211,6 +250,12 @@ class ProfileView extends LitElement {
       this._label(row,p)+" · "+this._value(row)));
     const block = p.action?.attrs.holabrain_blocked;
     if (block) notices.add(t[block] || t.blocked);
+    const settings = p.program ? [p.program,...p.controls] : p.controls;
+    const reason = settings[0]?.attrs.holabrain_blocked;
+    const sharedReason = reason && settings.every(row=>row.attrs.holabrain_blocked===reason)
+      ? t[reason] || t.blocked : null;
+    const readings = p.readings.filter(row=>!row.field);
+    const fields = p.readings.filter(row=>row.field);
     const feedback = p.feedback?.state;
     const show = row => row && this._value(row)!=="—";
     return html`<article aria-busy=${busy?"true":"false"}>
@@ -236,14 +281,23 @@ class ProfileView extends LitElement {
           @click=${()=>this._send(p,p.action)}>${t[p.action.caption]}</button>`:nothing}
       </nav>`:nothing}
       ${this.error||busy||t[feedback] ? html`<div class="notice" role="status">${this.error||t[feedback]||t.send}</div>`:nothing}
-      ${p.program||p.controls.length ? html`<section aria-label=${t.settings}>
-        ${p.program?this._control(p,p.program):nothing}
-        ${p.controls.map(row=>this._control(p,row))}
+      ${settings.length ? html`<section aria-label=${t.settings}>
+        ${sharedReason && !notices.has(sharedReason) ? html`<p class="guard">${sharedReason}</p>` : nothing}
+        ${settings.map(row=>this._control(p,row,sharedReason))}
       </section>`:nothing}
-      ${p.readings.length ? html`<details ?open=${p.readings.length<=6 || (!p.controls.length && !p.power)}>
-        <summary>${t.readings} · ${p.readings.length}</summary>
-        <div class="grid">${p.readings.map(row=>html`<button @click=${()=>this._info(row)}>
+      ${readings.length ? html`<details ?open=${readings.length<=6 || (!settings.length && !p.power)}>
+        <summary>${t.readings} · ${readings.length}</summary>
+        <div class="grid">${readings.map(row=>html`<button @click=${()=>this._info(row)}>
           <small>${this._label(row,p)}</small>${this._value(row)}</button>`)}</div>
+      </details>`:nothing}
+      ${fields.length ? html`<details ?open=${!readings.length && !settings.length && !p.power}>
+        <summary>${t.fields} · ${fields.length}</summary>
+        <div class="fields">
+          <p>${t.fieldHint}</p>
+          ${fields.map(row=>html`<button @click=${()=>this._info(row)}>
+            <span>${this._label(row,p)}<code>${row.field}</code></span><b>${this._value(row)}</b>
+          </button>`)}
+        </div>
       </details>`:nothing}
     </article>`;
   }
