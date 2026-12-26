@@ -519,6 +519,12 @@ from HA diagnostics or a saved profile. The card binds live entities by their de
 and role, follows the reported operating state and lists only current HA options.
 Open the generated HTML to try it offline before adding the JSON to Lovelace.
 
+The [appliance laboratory](docs/profile-laboratory.md) combines diagnostics,
+plugin comparisons, cycle replay and optional model suggestions in a local report.
+Administrators can preview read-only sensors, apply them to an account and undo
+the latest change under **Diagnostics → Laboratory**. Automatic discovery of
+additional numeric sensors is opt-in. Reports never enable appliance commands.
+
 ## One account, one session
 
 The cloud keeps **one live session per account**. Signing in anywhere invalidates the session

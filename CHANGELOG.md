@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate local laboratory reports, model-specific profiles and cards in one run from diagnostics, plugin catalogs and optional history.
 - Preview and apply read-only profiles in the administrator laboratory, export Recorder history and undo the last account change.
 - Group generated Lovelace card readings by plugin screen and retain their localized labels.
 - Index local plugin packages and compare device definitions, program coverage and changes across plugin versions.

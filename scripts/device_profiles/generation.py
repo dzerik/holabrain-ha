@@ -227,6 +227,11 @@ def _package(profile: dict, folder: Path, locale: str | None) -> dict:
 def generate(args: Namespace) -> dict:
     """Stage the complete batch and publish only after HA accepts every scope."""
     profiles = [read_json(path) for path in args.profiles]
+    laboratory = getattr(args, "action", None) == "lab"
+    if laboratory and args.catalog:
+        from .catalog import load_catalog
+
+        profiles.extend(load_catalog(args.catalog))
     for profile in profiles:
         validate(profile)
     if (args.journal or args.device_ref) and not args.diagnostics:
@@ -245,7 +250,8 @@ def generate(args: Namespace) -> dict:
         folder.mkdir()
         rows = []
         scopes = set()
-        for profile, source in sorted(batch, key=lambda pair: str(_scope(pair[0]["device"]))):
+        batch.sort(key=lambda pair: str(_scope(pair[0]["device"])))
+        for profile, source in batch:
             scope = _scope(profile["device"])
             if scope in scopes:
                 raise ValueError("Duplicate device scope")
@@ -264,6 +270,10 @@ def generate(args: Namespace) -> dict:
             controls=len(platforms) - readings,
         )
         report = dict(schema=1, totals=totals, models=rows)
+        if laboratory:
+            from .studio import export_laboratory
+
+            export_laboratory(staging, args, [item[0] for item in batch], rows)
         write_json(staging / "report.json", report)
         template = Path(__file__).with_name("generation.html").read_text(encoding="utf-8")
         payload = json.dumps(report, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")

@@ -146,13 +146,23 @@ def main(argv: list[str] | None = None) -> int:
             "--entities", type=Path, help="JSON mapping from field to entity_id"
         )
         subcommand.add_argument("--out", type=Path, required=True)
-    generate = commands.add_parser("generate", help="Package observed additions for Home Assistant")
-    generate.add_argument("profiles", type=Path, nargs="*")
-    generate.add_argument("--diagnostics", type=Path, help="Match static packages to HA devices")
-    generate.add_argument("--journal", type=Path, action="append", default=[])
-    generate.add_argument("--device-ref", help="Limit account diagnostics to one pseudonym")
-    generate.add_argument("--locale", help="Prefer unambiguous translated sensor titles")
-    generate.add_argument("--out", type=Path, required=True)
+    lab = commands.add_parser("lab", help="Compile a local appliance laboratory and HA additions")
+    for subcommand in (lab, commands.add_parser("generate", help="Package observed additions")):
+        subcommand.add_argument("profiles", type=Path, nargs="*")
+        subcommand.add_argument("--diagnostics", type=Path, help="Match templates to HA devices")
+        subcommand.add_argument("--journal", type=Path, action="append", default=[])
+        subcommand.add_argument("--device-ref", help="Select one device from diagnostics")
+        subcommand.add_argument("--locale", help="Prefer unambiguous translated sensor titles")
+        subcommand.add_argument("--out", type=Path, required=True)
+    lab.add_argument("--catalog", type=Path, help="Directory of static packages")
+    lab.add_argument("--compare", type=Path, action="append", default=[])
+    lab.add_argument("--history", type=Path, action="append", default=[])
+    lab.add_argument("--scenario", type=Path, action="append", default=[])
+    lab.add_argument("--answer", type=Path, help="Import a model response for one device")
+    lab.add_argument("--endpoint", help="Optional Chat Completions endpoint")
+    lab.add_argument("--model-name")
+    lab.add_argument("--key-env")
+    lab.add_argument("--allow-remote", action="store_true")
     check = commands.add_parser("check", help="Audit a profile after independent generation")
     check.add_argument("profile", type=Path)
     check.add_argument("--against", type=Path, help="Older profile for the same device identity")
@@ -175,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.out.exists():
             raise ValueError("Choose a new output directory")
-        if args.action == "generate":
+        if args.action in {"generate", "lab"}:
             from .generation import generate
 
             totals = generate(args)
