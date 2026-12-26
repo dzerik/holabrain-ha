@@ -58,6 +58,23 @@ python -m scripts.device_profiles build --type 0xE1 --model 760EY179 \
 
 ## Interpret the results
 
+Open **Экраны** (Screens) in `index.html` to browse the original screen and
+group names, programs and options. Search by label, code or field name. A field
+button opens the matching property and its evidence. A caption in another
+language carries its locale tag. Without a package, existing profiles still
+open with the metadata they contain.
+
+The compiler reads Metro labels and statically linked Weex screens from the
+same package as the graph. Keep the original subdirectories intact when
+using `--graph`. The `interface` section stores short labels and source
+coordinates. A program shared by several keys keeps each binding. The same
+group, code and translations count once in the audit. An unbound title alone
+cannot create a property, declare supported modes or change a write guard.
+
+For a localized card, pass `--locale ru` to `build` or `dashboard`. Only a
+unique field title in that exact language replaces a tile title. Switching
+languages inside the screen browser changes the view only.
+
 `profile.json` schema 1 holds the type, model, subtype and protocol, source
 digests, property evidence, capability tables, command groups and a partial
 state machine. Keys prefixed with `lua.` belong to a separate codec namespace.

@@ -11,6 +11,7 @@ from .collect import add_cloud, add_plugins, add_probe, snapshots
 from .dashboard import export_dashboard
 from .domains import infer_domains
 from .formulas import extract_formulas
+from .interface import build_interface
 from .links import infer_links
 from .literals import extract_literals
 from .model import Profile, device_id, read_json, validate, write_json
@@ -103,6 +104,8 @@ def compile_profile(args: argparse.Namespace) -> dict:
     p.data["commands"].sort(key=lambda c: json.dumps(c, sort_keys=True))
     p.data["formulas"] = extract_formulas(source, keys) if source else []
     p.data["recipes"] = recipes(p.data)
+    if source and args.plugin:
+        p.data["interface"] = build_interface(p.data, args.plugin, source)
     validate(p.data)
     return p.data
 
@@ -122,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     dashboard = commands.add_parser("dashboard", help="Export offline explorer and Lovelace card")
     dashboard.add_argument("profile", type=Path)
     for subcommand in (build, dashboard):
+        subcommand.add_argument("--locale", help="Use exact localized field names in card tiles")
         subcommand.add_argument(
             "--entities", type=Path, help="JSON mapping from field to entity_id"
         )
@@ -161,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
                 write_json(staging / "profile.json", profile)
                 filename = "ha.json" if profile["device"]["model"] else "ha.draft.json"
                 write_json(staging / filename, project(profile))
-            export_dashboard(profile, staging, bindings)
+            export_dashboard(profile, staging, bindings, locale=args.locale)
             if args.out.exists():
                 raise ValueError("Choose a new output directory")
             staging.rename(args.out)

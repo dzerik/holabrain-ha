@@ -62,6 +62,7 @@ def _graph(p: Profile, graph: dict) -> None:
     weex = graph.get("weex", {})
     for i, file in enumerate(weex.get("files", [])):
         p.data["artifacts"][f"screen{i}"] = file["sha256"]
+        p.data.setdefault("screen_paths", {})[f"screen{i}"] = file["file"]
         if file["format"] == "parse-error":
             p.data["warnings"].append(f"screen{i}: parse error")
     for cmd in weex.get("commands", []):

@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from .interface import captions, clean_rows
+
 _SENSORS = ("sensor", "binary_sensor")
 _CONTROLS = ("switch", "number", "select")
 _OBJECT_ID = r"[a-z0-9]+(?:_[a-z0-9]+)*"
@@ -67,7 +69,9 @@ def _field(key: str, prop: dict, entity: str | None) -> dict:
     }
 
 
-def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None = None) -> None:
+def export_dashboard(
+    profile: dict, out: Path, entities: dict[str, str] | None = None, *, locale: str | None = None
+) -> None:
     """Write a self-contained HTML inspector and card. No HA connection is made."""
     device = profile["device"]
     title = f"HolaBrain · {device.get('model') or device['type']}"
@@ -77,6 +81,11 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
     if not isinstance(entities, dict) or entities.keys() - properties.keys():
         raise ValueError("Укажите соответствия между полями профиля и entity_id")
     fields = [_field(k, p, entities.get(k)) for k, p in sorted(properties.items())]
+    rows = clean_rows(profile.get("interface", []), set(properties))
+    localized = captions(rows, locale)
+    for field in fields:
+        if field["key"] in localized:
+            field["name"] = localized[field["key"]]
     if any(v is None for v in entities.values()) or len(set(entities.values())) != len(entities):
         raise ValueError("Каждому полю нужен отдельный entity_id")
 
@@ -104,6 +113,8 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
         "objectId": _OBJECT_ID,
         "device": {k: device.get(k) for k in ("model", "type", "subtype")},
         "fields": fields,
+        "interface": rows,
+        "locale": locale,
         "links": profile.get("links", []),
         "formulas": profile.get("formulas", []),
         "recipes": profile.get("recipes", []),
@@ -138,6 +149,7 @@ def export_dashboard(profile: dict, out: Path, entities: dict[str, str] | None =
     engine = re.sub(r"^import .*?;$", "", engine, flags=re.MULTILINE)
     html = html.replace("@@ENGINE@@", engine.replace("export function ", "function "))
     html = html.replace("@@CONTROLS@@", (here / "controls.js").read_text(encoding="utf-8"))
+    html = html.replace("@@SCREENS@@", (here / "screens.js").read_text(encoding="utf-8"))
     (out / "index.html").write_text(html.replace("@@PROFILE@@", payload), encoding="utf-8")
     (out / "card.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

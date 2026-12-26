@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 
+from .interface import interface_summary
 from .model import LEVELS, validate
 from .project import project
 
@@ -59,6 +60,8 @@ def _diff(new: dict, old: dict) -> dict:
                 "links",
                 "formulas",
                 "recipes",
+                "interface",
+                "screen_paths",
             )
             if _section(old, k) != _section(new, k)
         ],
@@ -170,6 +173,7 @@ def audit(profile: dict, previous: dict | None = None, *, registry: bool = False
         "conflicts": sorted(k for k, p in props.items() if p["conflicts"]),
         "codec_fields": sum(k.startswith("lua.") for k in props),
         "properties": len(props),
+        "interface": interface_summary(profile.get("interface", [])),
         "types": dict(Counter(p["type"] for p in props.values())),
         "inferred": sum(bool(p.get("inference")) for p in props.values()),
         "links": dict(Counter(link["confidence"] for link in profile.get("links", []))),
