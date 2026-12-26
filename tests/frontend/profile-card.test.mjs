@@ -1,9 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindProfile, requestFor } from "../../custom_components/holabrain/www/components/profile-layout.js";
+import { bindProfile, requestFor, profileSections } from "../../custom_components/holabrain/www/components/profile-layout.js";
 
 const scope = {type:"0xE1", model:"TEST0001", subtype:"3", protocol:1};
 const profile = {schema:1, device:scope, fields:{phase:"sensor", boost:"switch", level:"number"}};
+
+test("presentation can only group visible rows, never bind a new action",()=>{
+  const {states,device}=setup();
+  const layout={
+    groups:[
+      {keys:["level","fake_power","phase"],titles:{ru:"Мойка"}},
+      {keys:["level","boost","hidden"],titles:{ru:"Сушка"}},
+    ],
+    labels:{level:{ru:"Степень"},phase:{ru:"Этап"}},
+  };
+  const plan=bindProfile({...profile,layout},[device],states);
+  const controls=profileSections(plan.controls,layout,"ru-RU");
+  assert.deepEqual(controls.map(g=>g.title),["Мойка","Сушка"]);
+  assert.deepEqual(controls.flatMap(g=>g.rows.map(r=>r.id)),["number.level","switch.extra"]);
+  assert.equal(controls[0].rows[0].caption,"Степень");
+  const readings=profileSections(plan.readings,layout,"en");
+  assert.equal(readings.length,1);
+  assert.equal(readings[0].rows[0].caption,"");
+  assert(!requestFor(plan,"switch.fake_power","on"));
+  assert(!requestFor(plan,"sensor.another",1));
+  assert.deepEqual(profileSections(plan.controls,{groups:[null,{keys:"boost"}]},"en")
+    .flatMap(g=>g.rows.map(r=>r.id)),["switch.extra","number.level"]);
+});
 const role = (role,state,attrs={})=>({state,attributes:{holabrain_role:role,...attrs}});
 const field = (key,state,attrs={})=>({state,attributes:{holabrain_profile:scope,holabrain_field:key,...attrs}});
 function setup(status="standby") {

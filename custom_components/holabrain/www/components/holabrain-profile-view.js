@@ -1,6 +1,6 @@
 /** The same data-only card is mounted by Lovelace and the offline example. */
 import { LitElement, html, css, nothing, svg } from "../vendor/lit.js";
-import { bindProfile, requestFor } from "./profile-layout.js";
+import { bindProfile, profileSections, requestFor } from "./profile-layout.js";
 import { confirmedStages } from "./dishwasher-cycle.js";
 
 const TEXT = {
@@ -16,6 +16,9 @@ const TEXT = {
     child_lock:"Child lock", appliance_off:"Power is off", appliance_fault:"Appliance fault",
     blocked:"Unavailable in this state", choose:"Choose", apply:"Apply", settings:"Settings",
     fields:"Profile fields",
+    other:"Other", cycle:"Cycle settings", cookingSettings:"Cooking settings",
+    temperature:"Current temperature", target:"Target", brightness:"Brightness",
+    humidity:"Humidity", stage:"Stage", of:"of",
     fieldHint:"Tap a field for its history. A reported value alone does not confirm feature support.",
   },
   ru: {
@@ -30,6 +33,9 @@ const TEXT = {
     child_lock:"Блокировка от детей", appliance_off:"Питание выключено", appliance_fault:"Ошибка прибора",
     blocked:"Недоступно в этом состоянии", choose:"Выбрать", apply:"Применить", settings:"Настройки",
     fields:"Поля профиля",
+    other:"Другие", cycle:"Параметры цикла", cookingSettings:"Параметры приготовления",
+    temperature:"Температура сейчас", target:"Целевая", brightness:"Яркость",
+    humidity:"Влажность", stage:"Этап", of:"из",
     fieldHint:"Нажмите на поле, чтобы открыть историю. Значение в отчёте ещё не подтверждает поддержку функции.",
   },
 };
@@ -93,12 +99,21 @@ class ProfileView extends LitElement {
     header {padding:18px 20px 16px;display:flex;align-items:center;gap:12px}
     header div,.hero div:first-of-type {flex:1}
     h2 {margin:0;font-size:18px;line-height:1.22;letter-spacing:-.3px}
+    h3 {margin:0 0 6px;font-size:14px;font-weight:600;line-height:1.4}
+    .group + .group {margin-top:16px}
+    .group + .group h3 {border-top:1px solid var(--line);padding-top:12px}
+    .fields .group + .group h3 {border:0;padding:0}
     small {display:block;font-size:13px;color:var(--muted);margin-top:4px}
     .hero {display:flex;gap:15px;align-items:center;padding:18px 20px;background:#113b45;color:#f5ffff}
     .hero svg {flex:none;width:70px;color:#90ead7}
     .hero strong {display:block;font-size:22px;letter-spacing:-.45px;line-height:1.18}
     .hero small {color:#b4d7da}
     .hero .time {text-align:right;font-variant-numeric:tabular-nums}
+    .metrics {display:flex;flex-wrap:wrap;gap:12px;background:var(--tint);
+      margin:0;padding:12px 20px;font-variant-numeric:tabular-nums}
+    .metrics div {flex:1 1 92px}
+    .metrics dt {color:var(--muted);font-size:13px}
+    .metrics dd {margin:3px 0 0;font-weight:550;font-size:18px}
     .rail {display:flex;gap:4px;padding:0 20px 14px;background:#113b45}
     .rail span {flex:1;background:#385d65;height:5px;border-radius:4px}
     .rail .done {background:#80cdbd}
@@ -147,8 +162,15 @@ class ProfileView extends LitElement {
     .fields span {font-weight:400}
     .fields code {display:block;color:var(--muted);font-size:12px;margin-top:2px}
     .fields b {text-align:end;font-variant-numeric:tabular-nums}
+    .indicator {display:inline-block;vertical-align:1px;width:9px;height:9px;
+      border-radius:50%;border:1px solid var(--muted);margin-inline-end:6px}
+    .indicator.on {background:var(--accent);border-color:var(--accent)}
+    @container(min-width:560px) {
+      .fields .group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+      .fields h3,.fields button:only-of-type {grid-column:1/-1}
+    }
     @container(max-width:390px) {
-      header,.hero,nav,.notice,section,summary,.grid,.fields {padding-inline:14px}
+      header,.hero,nav,.notice,section,summary,.grid,.fields,.metrics {padding-inline:14px}
       .hero {gap:10px;flex-wrap:wrap}
       .hero svg {width:50px}
       .hero strong,.time b {font-size:18px}
@@ -166,8 +188,10 @@ class ProfileView extends LitElement {
     const name = row.attrs.friendly_name || row.field || row.role || row.domain;
     const title = name.startsWith(plan.device.name + " ") ? name.slice(plan.device.name.length+1) : name;
     // Keep explicitly named sensors and translated plugin labels intact.
-    if (row.field && ["sensor","binary_sensor"].includes(row.domain) &&
-        title.replaceAll(" ","").toLowerCase() === row.field.toLowerCase()) {
+    const normalize = value => value.replace(/[ _]/g,"").toLowerCase();
+    if (row.field && normalize(title) === normalize(row.field)) {
+      if (row.caption) return row.caption;
+      if (!["sensor","binary_sensor"].includes(row.domain)) return title;
       const locale = this.hass.language?.split("-")[0];
       const labels = PROFILE_LABELS[locale]?.[this.profile.device.type];
       if (labels && Object.hasOwn(labels,row.field)) return labels[row.field];
@@ -180,6 +204,43 @@ class ProfileView extends LitElement {
     const state = this.hass.states[row.id];
     if (this.hass.formatEntityState) return this.hass.formatEntityState(state, value);
     return value + (row.attrs.unit_of_measurement ? " " + row.attrs.unit_of_measurement : "");
+  }
+
+  _reading(row) {
+    const value = this._value(row);
+    if (row.domain !== "binary_sensor" || !["on","off"].includes(row.value)) return value;
+    return html`<i class="indicator ${row.value}" aria-hidden="true"></i>${value}`;
+  }
+
+  _metrics(native) {
+    if (!native || ["unknown","unavailable"].includes(native.value)) return nothing;
+    const t = this.labels, attrs = native.attrs;
+    const metrics = [];
+    if (native.domain === "light") {
+      if (native.value==="on" && Number.isFinite(attrs.brightness) &&
+          attrs.brightness >= 0 && attrs.brightness <= 255) {
+        metrics.push([t.brightness, Math.round(attrs.brightness*100/255)+" %"]);
+      }
+    } else {
+      const unit = this.hass.config?.unit_system?.temperature || "";
+      if (Number.isFinite(attrs.current_temperature)) metrics.push([t.temperature,attrs.current_temperature+" "+unit]);
+      if (Number.isFinite(attrs.temperature)) metrics.push([t.target,attrs.temperature+" "+unit]);
+      if (Number.isFinite(attrs.current_humidity)) metrics.push([t.humidity,attrs.current_humidity+" %"]);
+    }
+    return metrics.length ? html`<dl class="metrics">${metrics.map(([label,value])=>
+      html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}
+    </dl>` : nothing;
+  }
+
+  _settings(plan, rows) {
+    const t = this.labels;
+    const builtin = rows.filter(r=>!r.field);
+    const custom = profileSections(rows.filter(r=>r.field),this.profile.layout,this.hass.language);
+    if (!builtin.length) return custom;
+    const title = plan.program
+      ? plan.program.role==="cook_mode" ? t.cookingSettings : t.cycle
+      : t.settings;
+    return [{title,rows:builtin},...custom];
   }
 
   async _send(plan, row, value) {
@@ -256,6 +317,7 @@ class ProfileView extends LitElement {
       ? t[reason] || t.blocked : null;
     const readings = p.readings.filter(row=>!row.field);
     const fields = p.readings.filter(row=>row.field);
+    const groups = profileSections(fields,this.profile.layout,this.hass.language);
     const feedback = p.feedback?.state;
     const show = row => row && this._value(row)!=="—";
     return html`<article aria-busy=${busy?"true":"false"}>
@@ -265,7 +327,9 @@ class ProfileView extends LitElement {
       <div class="hero ${active?"active":""}" role="status">
         ${illustration(this.profile.device.type)}
         <div><strong>${t[caption] || caption}</strong>
-          <small>${[p.native,program,p.stage].filter(show).map(r=>this._value(r)).join(" · ")}</small></div>
+          <small>${[p.native,program,p.stage].filter(show).map(r=>this._value(r)).join(" · ")}</small>
+          ${stages.length ? html`<small>${t.stage} ${step+1} ${t.of} ${stages.length}</small>` : nothing}
+        </div>
         ${show(p.time)?html`<div class="time"><small>${t.left}</small><b>${this._value(p.time)}</b></div>`:nothing}
       </div>
       ${stages.length ? html`<div class="rail" role="list">
@@ -273,6 +337,7 @@ class ProfileView extends LitElement {
           aria-current=${i===step?"step":"false"} aria-label=${this._value(p.stage,v)}
           title=${this._value(p.stage,v)}></span>`)}
       </div>` : nothing}
+      ${this._metrics(p.native)}
       ${notices.size?html`<div class="notice warn">${[...notices].join(" · ")}</div>`:nothing}
       ${p.power||p.action ? html`<nav>
         ${p.power ? html`<button data-action="power" ?disabled=${busy||p.power.disabled}
@@ -283,20 +348,26 @@ class ProfileView extends LitElement {
       ${this.error||busy||t[feedback] ? html`<div class="notice" role="status">${this.error||t[feedback]||t.send}</div>`:nothing}
       ${settings.length ? html`<section aria-label=${t.settings}>
         ${sharedReason && !notices.has(sharedReason) ? html`<p class="guard">${sharedReason}</p>` : nothing}
-        ${settings.map(row=>this._control(p,row,sharedReason))}
+        ${this._settings(p,settings).map(group=>html`<div class="group">
+          ${group.title ? html`<h3>${group.title}</h3>` : nothing}
+          ${group.rows.map(row=>this._control(p,row,sharedReason))}
+        </div>`)}
       </section>`:nothing}
       ${readings.length ? html`<details ?open=${readings.length<=6 || (!settings.length && !p.power)}>
         <summary>${t.readings} · ${readings.length}</summary>
         <div class="grid">${readings.map(row=>html`<button @click=${()=>this._info(row)}>
-          <small>${this._label(row,p)}</small>${this._value(row)}</button>`)}</div>
+          <small>${this._label(row,p)}</small>${this._reading(row)}</button>`)}</div>
       </details>`:nothing}
       ${fields.length ? html`<details ?open=${!readings.length && !settings.length && !p.power}>
         <summary>${t.fields} · ${fields.length}</summary>
         <div class="fields">
           <p>${t.fieldHint}</p>
-          ${fields.map(row=>html`<button @click=${()=>this._info(row)}>
-            <span>${this._label(row,p)}<code>${row.field}</code></span><b>${this._value(row)}</b>
-          </button>`)}
+          ${groups.map(group=>html`<div class="group">
+            ${group.title || groups.length>1 ? html`<h3>${group.title || t.other}</h3>` : nothing}
+            ${group.rows.map(row=>html`<button @click=${()=>this._info(row)}>
+              <span>${this._label(row,p)}<code>${row.field}</code></span><b>${this._reading(row)}</b>
+            </button>`)}
+          </div>`)}
         </div>
       </details>`:nothing}
     </article>`;

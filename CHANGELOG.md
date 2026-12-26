@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Group generated Lovelace card readings by plugin screen and retain their localized labels.
 - Index local plugin packages and compare device definitions, program coverage and changes across plugin versions.
 - Inspect command evidence and verify action sequences against offline scenarios.
 - Replay recorded appliance cycles on a virtual clock and inspect their temperature curves and transition matrix.

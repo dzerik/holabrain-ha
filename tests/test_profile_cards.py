@@ -75,3 +75,49 @@ def test_generate_cards_for_builtins_and_independent_templates(tmp_path: Path):
         for raw in ("appliance-00000001", "PRIVATE_STATUS"):
             assert raw not in html and raw not in json.dumps(card)
     assert len(list((out / "holabrain_profiles").glob("*.json"))) == 1
+
+
+def test_card_layout_uses_only_bound_fields_and_unambiguous_translations(tmp_path: Path):
+    from scripts.device_profiles.cards import export_card
+
+    report = {"device": {"type": "0xAA", "model": "DEMO1234"}, "programs": {}}
+    fields = {k: {"platform": "sensor", "name": k} for k in ("temp", "water", "mode", "other")}
+
+    def row(kind: str, key: str, title: str, group: str = "first") -> dict:
+        return {
+            "kind": kind,
+            "key": key,
+            "group": group,
+            "screen": "private/path",
+            "labels": {"ru": title, "en": "Example"},
+            "at": {"line": 1, "column": 1},
+        }
+
+    interface = [
+        row("screen", "", "Статус", ""),
+        row("group", "", "Вода"),
+        row("field", "water", "Влажность"),
+        row("field", "temp", "Температура"),
+        row("option", "mode", "Лишний пункт"),
+        row("field", "unknown", "Лишнее поле"),
+        row("field", "mode", "Режим", "second"),
+        row("field", "temp", "Другая подпись", "second"),
+        row("field", "other", "<script>private</script>", "second"),
+    ]
+    export_card(tmp_path, "test", report, fields, interface=interface, locale="ru")
+    config = read_json(tmp_path / "test.json")
+    assert config["profile"]["layout"] == {
+        "groups": [
+            {"keys": ["water", "temp"], "titles": {"ru": "Вода"}},
+            {"keys": ["mode", "other"], "titles": {"ru": "Статус"}},
+        ],
+        "labels": {"mode": {"ru": "Режим"}, "water": {"ru": "Влажность"}},
+    }
+    preview = (tmp_path / "test.html").read_text()
+    assert "private" not in json.dumps(config)
+    assert "Влажность" in preview and "Лишнее поле" not in preview
+    export_card(tmp_path, "old", report, fields)
+    assert "layout" not in read_json(tmp_path / "old.json")["profile"]
+    export_card(tmp_path, "auto", report, fields, interface=interface)
+    labels = read_json(tmp_path / "auto.json")["profile"]["layout"]["labels"]
+    assert labels["mode"] == {"ru": "Режим", "en": "Example"}

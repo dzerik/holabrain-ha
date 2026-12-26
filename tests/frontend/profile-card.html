@@ -96,17 +96,71 @@ function sampleProfile(type="0xE1") {
   }
   add("sensor.reply","command_status","idle",{holabrain_profile:scope,holabrain_state:"power_off"});
   add("switch.power","power","off");
-  async function render(language="ru") {
+  async function render(language="ru",layout) {
     const ids=Object.keys(states);
-    view.profile={schema:1,device:scope,fields};
+    view.profile={schema:1,device:scope,fields,layout};
     view.devices=[{id:"sample",name:"Test",model:scope.model,entityIds:ids,visibleEntityIds:ids}];
     view.hass={language,states,callService:async(...args)=>calls.push(args)};
     if(!view.isConnected) document.body.append(view);
     await view.updateComplete;
     return view.shadowRoot;
   }
-  return {scope,add,render,calls};
+  return {scope,add,render,calls,states};
 }
+
+window.runProfileLayoutChecks = async function () {
+  const {scope,add,render,calls,states}=sampleProfile("0xDB");
+  const layout={groups:[{keys:["water","heat"],titles:{ru:"Режим стирки"}}],
+    labels:{water:{ru:"Расход воды"},heat:{ru:"Нагрев"}}};
+  const attrs=key=>({holabrain_profile:scope,holabrain_field:key});
+  add("sensor.heat",null,"7",attrs("heat"));
+  const water=add("sensor.water",null,"0",attrs("water"));
+  add("sensor.other",null,"9",attrs("extra"));
+  add("sensor.temp","temperature","23");
+  states["sensor.reply"].attributes.holabrain_state="running";
+  add("select.mode","program","cotton",{reported_cycle_stages:["wash","spin"]});
+  add("sensor.stage","washing_phase","spin",{options:["wash","spin"]});
+  const root=await render("ru",layout);
+  const fields=root.querySelector(".fields");
+  assert(root.querySelectorAll("details").length===2,"Separate built-in readings");
+  assert(fields.querySelector("h3").textContent==="Режим стирки","Group title");
+  assert([...fields.querySelectorAll("code")].map(e=>e.textContent).join()==="water,heat,extra",
+    "Original order and unmatched fields");
+  assert(fields.querySelector("button").textContent.includes("Расход воды"),"Translated label");
+  assert(root.querySelector(".hero").textContent.includes("2 из 2"),"Live stage counter");
+  water.attributes.friendly_name="Мой счётчик";
+  states["sensor.reply"].attributes.holabrain_state="standby";
+  await render("ru",layout);
+  assert(fields.querySelector("button").textContent.includes("Мой счётчик"),"Personal name");
+  assert(!root.querySelector(".rail"),"No stale progress");
+  assert(!calls.length,"No commands from layout");
+  const native=sampleProfile("0xAC");
+  native.add("climate.device",null,"cool",{current_temperature:26,temperature:21});
+  const panel=await native.render();
+  assert(panel.querySelector(".metrics").textContent.includes("26"),"Ambient temperature");
+  assert(panel.querySelector(".metrics").textContent.includes("21"),"Target temperature");
+  return true;
+};
+
+window.runProfileIndicatorsChecks = async function () {
+  const {scope,add,render}=sampleProfile("0x13");
+  const bulb=add("light.light",null,"on",{brightness:128});
+  add("binary_sensor.door","door","off");
+  const auto=add("switch.auto",null,"off",{holabrain_profile:scope,holabrain_field:"auto",
+    holabrain_blocked:"child_lock"});
+  const layout={groups:[{keys:["auto"],titles:{ru:"Автоматика"}}],labels:{auto:{ru:"Ночник"}}};
+  const root=await render("ru",layout);
+  assert(root.querySelector(".metrics").textContent.includes("50 %"),"Active light level");
+  assert(root.querySelector(".grid .indicator.off"),"Known binary reading");
+  const button=root.querySelector("[role=switch]");
+  assert(button.disabled && button.getAttribute("aria-label")==="Ночник","Blocked translated control");
+  bulb.state="off";
+  auto.attributes.friendly_name="Мой свет";
+  await render("ru",layout);
+  assert(!root.querySelector(".metrics"),"No stale light level");
+  assert(button.getAttribute("aria-label")==="Мой свет","Personal setting title");
+  return true;
+};
 
 window.runProfileLockedChecks = async function () {
   const {add,render,calls}=sampleProfile();

@@ -130,6 +130,29 @@ export function bindProfile(profile, devices, states, selected = "") {
     current:active ? current : null, stage:active ? stage : null, time:active ? time : null};
 }
 
+/** Apply optional display hints to *already bound* rows, never to service targets. */
+export function profileSections(rows, layout, language) {
+  const sections = [];
+  const pending = new Set(rows);
+  const fields = new Map(rows.filter(r=>r.field).map(r=>[r.field,r]));
+  const text = labels => {
+    const value = labels?.[language] ?? labels?.[language?.split("-")[0]];
+    return typeof value === "string" && value.length <= 96 ? value.trim() : "";
+  };
+  for (const group of Array.isArray(layout?.groups) ? layout.groups : []) {
+    if (!Array.isArray(group?.keys)) continue;
+    const members = [];
+    for (const key of group.keys) {
+      const row = fields.get(key);
+      if (!row || !pending.delete(row)) continue;
+      members.push({...row, caption:text(layout.labels?.[key])});
+    }
+    if (members.length) sections.push({title:text(group.titles),rows:members});
+  }
+  if (pending.size) sections.push({title:"",rows:[...pending]});
+  return sections;
+}
+
 /** A service and its target come only from the latest visible, enabled HA row. */
 export function requestFor(plan, id, value) {
   if (!plan.device || plan.status === "offline" || ["sending","accepted"].includes(plan.feedback?.state)) return null;

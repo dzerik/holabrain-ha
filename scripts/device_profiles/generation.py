@@ -217,7 +217,10 @@ def _package(profile: dict, folder: Path, locale: str | None) -> dict:
     if learning := profile.get("learning"):
         row["learning"] = {k: learning[k] for k in ("sessions", "frames", "dropped", "outcomes")}
     if model and not mismatch and (accepted or category):
-        export_card(folder.parent / "cards", stem, row, accepted)
+        export_card(
+            folder.parent / "cards", stem, row, accepted,
+            interface=profile.get("interface", []), locale=locale,
+        )
     return row
 
 
