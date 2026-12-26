@@ -83,6 +83,10 @@ Work from a diagnostics dump of a real appliance — ideally two, one idle and o
 The `raw` block is the account record verbatim, `status` is every key the appliance reports,
 and those keys are the contract you are mapping.
 
+The [offline plugin analyzer](docs/plugin-analysis.md) can help trace unfamiliar
+keys to a status read or command in a local JavaScript bundle. Verify candidates
+against the appliance's diagnostics before adding a mapping.
+
 1. **Capability chain** — `aiodollin/api/capabilities.py`: add a `ResolverChain` for the
    device type in `build_default_chains()`. Most families need a static feature table plus
    `StatusPresenceResolver` rules ("reports `probeTemp` ⇒ has a food probe"). Only ask the

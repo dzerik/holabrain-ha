@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Contributors can [inspect local appliance plugins](docs/plugin-analysis.md),
+  compare field names across versions and check them against Home Assistant
+  diagnostics offline. The tool runs separately from Home Assistant.
+
 ### Fixed
 
 - The dishwasher panel and dashboard card show only the stages in the reported
