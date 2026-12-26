@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Probe local Lua codecs with bounded synthetic inputs and retain field dependencies without frames.
 - Merge local JS, Weex, Lua, cloud capability and HA evidence with source digest checks.
 - Keep model identity, field sources, verification levels and codec namespaces in offline profiles.
 - The optional offline Weex analyzer follows commands across screen files and
