@@ -153,6 +153,7 @@ class GeneratedProfiles:
 
     def __init__(self) -> None:
         self.profiles: dict[tuple, dict | None] = {}
+        self.lab = None
         self.seen: set[tuple[str, str]] = set()
 
     @classmethod
@@ -185,12 +186,14 @@ class GeneratedProfiles:
 
     def build(self, coordinator, attribute: str) -> list:
         result = []
-        if not self.profiles:
+        if not self.profiles and not self.lab:
             return result
         for code, device in coordinator.devices.items():
             ident = _identity(device)
-            entries = self.profiles.get(ident, self.profiles.get((*ident[:3], None)))
+            entries = self.profiles.get(ident, self.profiles.get((*ident[:3], None), {}))
             state = (coordinator.data or {}).get(code)
+            if self.lab and attribute == "sensors" and entries is not None:
+                entries = self.lab.entries(device, state, entries)
             if not entries or not state:
                 continue
             category = get_category(device.device_type)
@@ -264,6 +267,11 @@ class HolabrainProfileSensor(_Generated, SensorEntity):
     @property
     def native_value(self):
         value = self._value()
+        if self.spec.get("managed"):
+            from .profile_lab import scalar
+
+            if not scalar(value):
+                return None
         if type(value) not in (str, bool, float, int) or len(str(value)) > 255:
             return None
         if self.spec.get("labels"):

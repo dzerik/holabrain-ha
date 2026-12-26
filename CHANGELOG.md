@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Preview and apply read-only profiles in the administrator laboratory, export Recorder history and undo the last account change.
 - Group generated Lovelace card readings by plugin screen and retain their localized labels.
 - Index local plugin packages and compare device definitions, program coverage and changes across plugin versions.
 - Inspect command evidence and verify action sequences against offline scenarios.
