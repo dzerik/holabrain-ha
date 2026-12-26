@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from .collect import add_cloud, add_plugins, add_probe, snapshots
 from .dashboard import export_dashboard
 from .domains import infer_domains
+from .links import infer_links
 from .literals import extract_literals
 from .model import Profile, device_id, read_json, validate, write_json
 from .project import project
@@ -96,6 +97,7 @@ def compile_profile(args: argparse.Namespace) -> dict:
     resolve(p, samples, trace)
     keys = {k for k in p.data["properties"] if not k.startswith("lua.")}
     infer_domains(p.data, extract_literals(source, keys) if source else [])
+    p.data["links"] = infer_links(p.data, trace.get("pairs"))
     p.data["commands"].sort(key=lambda c: json.dumps(c, sort_keys=True))
     validate(p.data)
     return p.data

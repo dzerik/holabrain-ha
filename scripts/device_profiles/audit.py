@@ -10,7 +10,7 @@ from .project import project
 def _section(profile: dict, name: str):
     if name == "commands":
         return sorted(json.dumps(c, sort_keys=True) for c in profile[name])
-    return profile[name]
+    return profile.get(name, [])
 
 
 def _diff(new: dict, old: dict) -> dict:
@@ -51,7 +51,7 @@ def _diff(new: dict, old: dict) -> dict:
         "regressions": regressions,
         "sections_changed": [
             k
-            for k in ("artifacts", "commands", "capabilities", "warnings")
+            for k in ("artifacts", "commands", "capabilities", "warnings", "links")
             if _section(old, k) != _section(new, k)
         ],
         "behavior_changed": [
@@ -161,6 +161,7 @@ def audit(profile: dict, previous: dict | None = None, *, registry: bool = False
         "properties": len(props),
         "types": dict(Counter(p["type"] for p in props.values())),
         "inferred": sum(bool(p.get("inference")) for p in props.values()),
+        "links": dict(Counter(link["confidence"] for link in profile.get("links", []))),
         "behavior": {k: len(v) for k, v in profile["behavior"].items()},
         "commands": len(profile["commands"]),
         "platforms": dict(Counter(e["platform"] for e in projection["entities"].values())),

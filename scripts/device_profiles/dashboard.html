@@ -180,7 +180,7 @@ textarea {display:block; width:100%; margin-top:10px; resize:vertical; backgroun
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings} =
+const {device, fields, template, tile, hint, objectId, behavior, commands, axes, rules, transitions, warnings, links} =
   JSON.parse($("profile").textContent);
 const levels = {
   discovered:"Найдено", described:"Описано", reproduced:"Воспроизведено",
@@ -191,6 +191,8 @@ const types = {
   enum:"Список", unknown:"Тип неизвестен"
 };
 const accessNames = {read:"чтение", write:"запись"};
+const confidence = {candidate:"Гипотеза", supported:"Совпали наблюдения", ambiguous:"Несколько вариантов", conflict:"Расхождение"};
+const linkText = link => join([link.left + " ↔ " + link.right, confidence[link.confidence], ...link.evidence]);
 const domains = new RegExp("^" + objectId + "$");
 const join = parts => parts.filter(x => x != null && x !== "").join(" · ");
 const amount = (f) => fields.filter(f).length;
@@ -276,6 +278,10 @@ function showField(f, i) {
   if (f.on != null) add(details, "p", "Включено " + f.on + " · выключено " + f.off);
   for (const [k,v] of Object.entries(f.when)) add(details, "p", "Доступно при " + k + " = " + v);
   for (const note of f.conflicts) add(details, "p", note, "warn");
+  for (const link of links) {
+    if (link.left === f.key || link.right === f.key)
+      add(details, "p", linkText(link), link.confidence === "conflict" ? "warn" : "");
+  }
   for (const s of f.sources) {
     add(details, "p", join([s.kind, s.evidence, accessNames[s.access], levels[s.level]]));
   }
@@ -408,6 +414,7 @@ function group(title, rows) {
   add(section, "summary", title);
   for (const row of rows) add(section, "p", row);
 }
+group("Связи полей · " + links.length, links.map(linkText));
 group("Группы состояний", Object.entries(axes).map(([k, values]) => k + " — " + values.join(", ")));
 group("Правила выбора", rules.map(r => join([r.kind, r.guard, r.target])));
 group("Переходы в интерфейсе", transitions.map(t =>
