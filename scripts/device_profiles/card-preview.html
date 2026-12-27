@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'">
+<title>HolaBrain · Предпросмотр карточки</title>
+<style>
+:root{color-scheme:light;--bg:#edf3f4;--primary-text-color:#18363f;--secondary-text-color:#4f6971;--card-background-color:#fff;--divider-color:#dbe5e7;--primary-color:#006c65}
+:root.dark{color-scheme:dark;--bg:#0e2028;--primary-text-color:#e9f4f3;--secondary-text-color:#acc4c6;--card-background-color:#18323c;--divider-color:#36515b;--primary-color:#97ecda}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--primary-text-color);font:16px/1.5 system-ui,sans-serif}
+header{background:#113b45;color:white}
+main,header div{width:min(920px,92%);margin:auto}
+header div{display:flex;align-items:center;justify-content:space-between;padding:15px 0}
+a{color:inherit;text-underline-offset:4px}
+h1{font-size:clamp(25px,4vw,36px);line-height:1.15;letter-spacing:-.03em;margin:28px 0 8px}
+p{margin:6px 0 18px;color:var(--secondary-text-color)}
+main{padding-bottom:44px}
+.wrap{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(18px,4vw,42px);align-items:start}
+aside{min-width:0}
+label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+label[hidden]{display:none}
+label+label{margin-top:8px}
+select,button{padding:10px 12px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);font:inherit;color:inherit;cursor:pointer}
+select{max-width:62%}
+pre{max-height:300px;overflow:auto;background:var(--card-background-color);border-radius:12px;padding:14px;font-size:13px}
+aside div{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}
+#copy{color:#fff;background:#006c65;border:none}
+output{display:block;color:var(--secondary-text-color);margin-top:8px}
+@media(max-width:740px){.wrap{grid-template-columns:minmax(0,1fr)}aside{display:contents}label{order:-1}}
+</style>
+</head>
+<body>
+<header><div><b>HolaBrain</b><a href="../index.html">К конфигурации</a></div></header>
+<main>
+<h1>Карточка Lovelace</h1>
+<p>Пример с условными данными. Кнопки меняют только этот пример. В Home Assistant состав карточки зависит от доступных сущностей прибора.</p>
+<div class="wrap">
+<holabrain-profile-view id="view"></holabrain-profile-view>
+<aside>
+<label>Состояние <select id="state"></select></label>
+<label hidden>Этап <select id="stage"></select></label>
+<div><button id="theme">Сменить тему</button><button id="copy">Копировать JSON</button></div>
+<output id="message" aria-live="polite"></output>
+<pre id="config" tabindex="0"></pre>
+<p>В Home Assistant добавьте ресурс <code>/holabrain_panel/holabrain-card.js</code> как модуль JavaScript. Вставьте JSON в редактор ручной карточки.</p>
+</aside>
+</div>
+</main>
+<script id="data" type="application/json">@@SAMPLE@@</script>
+<script type="module">
+@@VIEW@@
+</script>
+<script type="module">
+const {config,fields,programs}=JSON.parse(document.getElementById("data").textContent);
+const profile=config.profile,d=profile.device,type=d.type;
+const names={"0xE1":"Посудомоечная машина","0xDB":"Стиральная машина","0xB1":"Духовой шкаф",
+  "0xAC":"Кондиционер","0x13":"Освещение","0xE2":"Водонагреватель"};
+const washer=type==="0xDB", oven=type==="0xB1", cycle=washer||oven||type==="0xE1";
+const native={"0xAC":"climate","0x13":"light","0xE2":"water_heater"}[type];
+const $=id=>document.getElementById(id);
+const view=$("view");
+const modes=programs.length?programs:washer?["Хлопок","Шерсть","Деликатная"]:oven?["Конвекция","Гриль"]:["Эко","Авто","Быстрое мытьё"];
+const choices=cycle?{running:"В работе",standby:"Ожидание",pause:"Пауза",door:"Дверца открыта",power_off:"Выключено",offline:"Нет связи"}:{online:"На связи",offline:"Нет связи"};
+for(const [value,title] of Object.entries(choices)) $("state").add(new Option(title,value));
+const stages=washer?["Стирка","Полоскание","Отжим"]:["Замачивание","Основная мойка","Ополаскивание","Сушка"];
+for(const name of stages) $("stage").add(new Option(name,name));
+$("stage").selectedIndex=1;
+const edits={};
+function update(){
+  const choice=$("state").value, offline=choice==="offline", door=choice==="door";
+  const status=door?"standby":oven&&choice==="running"?"cooking":choice;
+  $("stage").parentElement.hidden=!cycle||oven||!["running","pause"].includes(choice);
+  const states={};
+  function add(domain,role,title,value,extra={}){
+    const id=domain+".demo_"+role;
+    const locked=choice==="power_off" && role!=="power" &&
+      ["select","number","switch","button"].includes(domain);
+    states[id]={entity_id:id,state:offline?"unavailable":String(edits[id]??value),attributes:{
+      friendly_name:title,holabrain_role:role,...extra,
+      ...(locked ? {holabrain_blocked:"appliance_off"} : {}),
+    }};
+  }
+  add("sensor","command_status","Команды","idle",{holabrain_profile:d,holabrain_state:status});
+  if(cycle){
+    if(!oven) add("switch","power","Питание",status==="power_off"?"off":"on");
+    const role=washer?"program":oven?"cook_mode":"program_select";
+    add("select",role,"Программа",modes[0],{options:modes,reported_cycle_stages:stages});
+    if(!washer&&!oven) add("sensor","program","Программа",edits["select.demo_program_select"]||modes[0]);
+    if(!oven) add("switch","running","Работа",choice==="running"?"on":"off");
+    else for(const key of ["pause","resume","stop"]) add("button",key,key==="stop"?"Остановить":key,"unknown");
+    if(!washer)add("button",oven?"start":"start_cycle","Старт","unknown",door?{holabrain_blocked:"door_open"}:{});
+    add("binary_sensor","door","Дверца",door?"on":"off");
+    if(!oven)add("sensor",washer?"washing_phase":"wash_stage","Этап",$("stage").value,{options:stages});
+    add("sensor","remaining_time","Осталось",washer?28:43,{unit_of_measurement:"мин"});
+    add("sensor","temperature","Температура",oven?180:washer?40:52,{unit_of_measurement:"°C"});
+    if(!oven && !washer){
+      add("select","wash_zone","Зона мойки","Обе корзины",{options:["Обе корзины","Верхняя","Нижняя"]});
+      add("switch","auto_door_open","Автооткрывание дверцы","on");
+    }
+  }
+  if(native==="light") add(native,native,"Освещение","on",{brightness:178});
+  if(native==="climate") add(native,native,"Микроклимат","Охлаждение",
+    {temperature:22,current_temperature:26,current_humidity:48});
+  if(native==="water_heater") add(native,native,"Водонагреватель","Нагрев",
+    {temperature:60,current_temperature:45});
+  for(const [key,platform] of Object.entries(profile.fields)){
+    const info=fields[key],options=Object.values(info.options||{});
+    const v=options[0]??(platform==="switch"||platform==="binary_sensor"?"off":info.range?.min??"0");
+    add(platform,"field_"+key,info.name,v,{...info.range,options,unit_of_measurement:info.unit,
+      holabrain_profile:d,holabrain_role:null,holabrain_field:key});
+  }
+  const entityIds=Object.keys(states);
+  view.profile=profile;
+  view.devices=[{id:"sample",name:names[type]||d.model,model:d.model,entityIds,visibleEntityIds:entityIds}];
+  view.hass={language:"ru",states,config:{unit_system:{temperature:"°C"}},
+    formatEntityState(state,value){
+      if(state.attributes.holabrain_role==="door") return value==="on"?"Открыта":"Закрыта";
+      if(["on","off"].includes(value)) return value==="on"?"Включено":"Выключено";
+      return value+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:"");
+    },
+    async callService(domain,service,data){
+    const id=data.entity_id, role=states[id].attributes.holabrain_role;
+    if(role==="power") $("state").value=service==="turn_on"?"standby":"power_off";
+    else if(role==="running") $("state").value=service==="turn_on"?"running":"pause";
+    else if(domain==="button") $("state").value=role==="pause"?"pause":role==="stop"?"standby":"running";
+    else edits[id]=data.value??data.option??(service==="turn_on"?"on":"off");
+    update();
+  }};
+}
+$("state").onchange=update;
+$("stage").onchange=update;
+view.addEventListener("hass-more-info",e=>{
+  $("message").textContent="В HA откроются сведения о сущности «"+view.hass.states[e.detail.entityId].attributes.friendly_name+"».";
+});
+document.documentElement.classList.toggle("dark",matchMedia("(prefers-color-scheme:dark)").matches);
+$("theme").onclick=()=>document.documentElement.classList.toggle("dark");
+$("config").textContent=JSON.stringify(config,null,2);
+$("copy").onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText($("config").textContent);
+    $("message").textContent="JSON скопирован";
+  }catch{
+    const range=document.createRange();range.selectNodeContents($("config"));
+    const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+    $("message").textContent="Скопируйте выделенный текст вручную.";
+  }
+};
+update();
+</script>
+</body></html>

@@ -20,11 +20,13 @@ import { controls, surfaces } from "./styles.js";
 import { mobileBase } from "./mobile-css.js";
 import { HolabrainDeviceBase } from "./components/holabrain-device-base.js";
 import { buildDevices } from "./ha-registry.js";
+import { profileTargets, validProfile } from "./components/profile-layout.js";
+import "./components/holabrain-profile-view.js";
 import { translator } from "./i18n.js";
 import "./components/holabrain-device-card.js";
 import "./components/holabrain-toast.js";
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.5.0";
 
 /* ── visual editor ──────────────────────────────────────────────────────── */
 class HolabrainCardEditor extends HolabrainDeviceBase {
@@ -79,6 +81,9 @@ class HolabrainCardEditor extends HolabrainDeviceBase {
     if (!this.hass) return nothing;
     const t = this.t;
     const selected = this._config?.device || "";
+    const devices = this._config.profile
+      ? profileTargets(this._config.profile, this.devices, this.hass.states)
+      : this.devices;
     if (this.registryLoading || this.registryError) return html`<p role="status">
       ${t(this.registryError ? "registry_load_failed" : "loading_devices")}
       ${this.registryError ? html`<button @click=${this.retryRegistry}>${t("retry")}</button>` : nothing}
@@ -91,12 +96,12 @@ class HolabrainCardEditor extends HolabrainDeviceBase {
             this._emit({ device: event.target.value || undefined })}
         >
           <option value="" ?selected=${!selected}>—</option>
-          ${this.devices.map(
+          ${devices.map(
             (device) => html`<option
               value=${device.id}
               ?selected=${selected === device.id}
             >
-              ${device.name}
+              ${device.name}${this._config.profile ? " · " + device.id.slice(-6) : ""}
             </option>`
           )}
         </select>
@@ -121,6 +126,9 @@ class HolabrainCard extends HolabrainDeviceBase {
 
   /** Lovelace contract: validate and store the YAML/UI configuration. */
   setConfig(config) {
+    if (config?.profile !== undefined && !validProfile(config.profile)) {
+      throw new Error("Invalid HolaBrain card profile");
+    }
     this._config = { ...(config || {}) };
     this.deviceId = this._config.device || "";
   }
@@ -164,6 +172,10 @@ class HolabrainCard extends HolabrainDeviceBase {
       <p>${t(this.registryError ? "registry_load_failed" : "loading_devices")}</p>
       ${this.registryError ? html`<button @click=${this.retryRegistry}>${t("retry")}</button>` : nothing}
     </div>`;
+    if (this._config.profile) return html`<holabrain-profile-view
+      .profile=${this._config.profile} .devices=${this.devices}
+      .selected=${this.deviceId} .hass=${this.hass}
+    ></holabrain-profile-view>`;
     const device = this.device;
     if (!device) {
       return html`<div class="surface empty" role="status">

@@ -47,7 +47,7 @@ MAX_GENERIC_SENSORS = 120
 #: them; see tests/test_platforms.py::test_the_appliance_raw_lifetime_counters_are_not_exposed.
 #: This is about the metered categories that have consumption sensors — an unmodelled
 #: appliance has none, so build_generic_entities still offers its counters as evidence.
-_HIDDEN_LIFETIME_COUNTERS = frozenset(
+HIDDEN_LIFETIME_COUNTERS = frozenset(
     {"totalEnergy", "totalWater", "totalwashTimes", "totalWaterVol", "totalElectricVol"}
 )
 
@@ -105,7 +105,7 @@ def build_unmapped_entities(
         entities.extend(
             HolabrainGenericSensor(coordinator, thing_code, key)
             for key in generic_status_keys(state.attributes)
-            if key not in mapped and key not in _HIDDEN_LIFETIME_COUNTERS
+            if key not in mapped and key not in HIDDEN_LIFETIME_COUNTERS
         )
     return entities
 

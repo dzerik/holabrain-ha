@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data:">
+<title>HolaBrain · Лаборатория</title>
+<style>
+  :root{font:15px/1.45 system-ui,sans-serif;background:#eff4f5;color:#193743;color-scheme:light}
+  body{max-width:1180px;margin:auto;padding:clamp(10px,3vw,40px)}
+  header{display:flex;align-items:center;justify-content:space-between;margin:0 0 20px;gap:12px}
+  strong{font-size:21px;letter-spacing:-.7px}small{font-size:13px;text-align:right}
+  @media(prefers-color-scheme:dark){:root{color-scheme:dark;background:#10191d;color:#eef6fa;
+    --card-background-color:#1b282e;--secondary-text-color:#aec3ca;--divider-color:#34474e;--primary-color:#7edacb}}
+</style></head>
+<body><header><strong>HolaBrain</strong><small>Локальный отчёт · Без подключения к приборам</small></header>
+<holabrain-laboratory></holabrain-laboratory>
+<script type="application/json" id="reports">@@REPORTS@@</script>
+<script type="module">
+@@SOURCE@@
+document.querySelector("holabrain-laboratory").reports=JSON.parse(document.getElementById("reports").textContent);
+</script></body></html>

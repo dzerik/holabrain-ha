@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><title>Profile laboratory</title><body>
+<script type="module">
+import {historySeries} from "../../custom_components/holabrain/www/holabrain-laboratory.js";
+function assert(ok, message){ if(!ok) throw Error(message); }
+const device={type:"0xE1",model:"TEST0001",protocol:1,subtype:null};
+const target={target:"entry.key",revision:"0",device,count:1,selected:{},automatic:false,
+  name:"Test",rollback:false,fields:{level:{name:"Level",value:0,source:"observed"}}};
+const wait=async lab=>{await lab.updateComplete;await new Promise(r=>setTimeout(r,10));await lab.updateComplete};
+window.runLabChecks=async()=>{
+  const calls=[];
+  const lab=document.createElement("holabrain-laboratory");
+  lab.entry="entry";
+  lab.hass={language:"en",user:{is_admin:true},callWS:async data=>{
+    calls.push(data);
+    if(data.action==="list")return {targets:[target,{...target,target:"other.key"}]};
+    if(data.action==="preview")return {card:{type:"custom:holabrain-card",profile:{fields:{level:"sensor"}}}};
+    return {revision:"1"};
+  }};
+  document.body.append(lab);
+  await wait(lab);
+  const el=sel=>lab.shadowRoot.querySelector(sel);
+  assert(el("#target").options.length===1 && calls.length===2 &&
+    calls.at(-1).action==="report" && calls.at(-1).target==="entry.key","Read account only");
+  el("#tab-install").click();await wait(lab);
+  el("[data-key=level]").click();await wait(lab);
+  el("#preview").click();await wait(lab);
+  assert(calls.at(-1).fields.level==="Level" && el("#apply"),"Explicit preview");
+  const name=el("[data-label=level]");
+  name.value="Scaled";
+  name.dispatchEvent(new Event("input"));await wait(lab);
+  assert(!el("#apply"),"Changes invalidate preview");
+  el("#preview").click(); await wait(lab);
+  el("#apply").click();await wait(lab);
+  assert(!calls.some(c=>c.action==="apply"),"Must confirm reload");
+  el("#confirm").click();await wait(lab);
+  assert(calls.filter(c=>c.action==="apply").length===1,"Single admin save");
+  lab.hass={...lab.hass,user:{is_admin:false}};
+  await wait(lab);
+  assert(!el("button"),"No viewer access");
+  lab.remove();return "Scoped preview, revised labels, admin reload and permissions";
+};
+window.runLabAlphaChecks=async()=>{
+  const lab=document.createElement("holabrain-laboratory");
+  const key="holabrain.lab.alpha.v1";
+  localStorage.removeItem(key);
+  lab.entry="entry";
+  lab.hass={language:"en",user:{is_admin:true},callWS:async data=>
+    data.action==="list"?{targets:[target]}:{report:null}};
+  document.body.append(lab);
+  await wait(lab);
+  const el=sel=>lab.shadowRoot.querySelector(sel);
+  assert(el(".alpha") && el("#lab-notice") && el("#report-help"),"First visit and report guidance");
+  el("#dismiss-alpha").click();await wait(lab);
+  assert(!el("#lab-notice") && localStorage.getItem(key)==="1","Notice dismissal");
+  assert(el(".alpha") && el("#report-help"),"Status and instructions persist");
+  lab.targets=[{...target,fields:{}}];await wait(lab);
+  assert(el("#no-fields") && !el("input[type=search]"),"No blank dictionary");
+  lab.targets=[];await wait(lab);
+  assert(el("#no-target") && !el("#tab-install"),"Missing model guidance");
+  localStorage.removeItem(key);
+  lab.remove();return "Alpha disclosure, missing report, missing fields and model";
+};
+window.runLabOriginChecks=async()=>{
+  const lab=document.createElement("holabrain-laboratory");
+  lab.entry="entry";
+  const item={origin:"model",fields:["level"],text:"Estimate",sources:[]};
+  const report={format:"holabrain.lab/v1",device,fields:{},graph:{},comparisons:[],
+    actions:{actions:[],totals:{}},advice:{mode:"import",hypotheses:[item,{...item,origin:"rules"}]}};
+  lab.hass={language:"en",user:{is_admin:true},callWS:async data=>
+    data.action==="list"?{targets:[target]}:{report}};
+  document.body.append(lab);await wait(lab);
+  const root=lab.shadowRoot;
+  root.querySelector("#tab-advice").click();await wait(lab);
+  for(const [mode,label] of [["import","Imported"],["model","Model response"],[undefined,"Unknown source"]]){
+    lab.report={...report,advice:{...report.advice,mode}};await wait(lab);
+    const entries=root.querySelectorAll(".entry");
+    assert(entries[0].textContent.includes(label) && entries[1].textContent.includes("Rules"),
+      "Origin must follow report mode: "+mode);
+  }
+  lab.remove();return "Imported suggestions, actual model responses, rules and legacy reports";
+};
+window.runLabHistoryChecks=async()=>{
+  const hass={entities:{},states:{},callApi:async(method,url)=>{
+    assert(method==="GET" && !url.includes("foreign"),"History scope");
+    return [[{entity_id:"sensor.level",state:"0",last_changed:"2026-01-02T00:00:00Z"}],
+       [{entity_id:"sensor.foreign",state:"1",last_changed:"2026-01-02T00:00:00Z"}]];
+  }};
+  for(const id of ["sensor.level","sensor.foreign"]){
+    hass.entities[id]={platform:"holabrain",device_id:id,config_entry_id:id.endsWith("level")?"entry":"other"};
+    hass.states[id]={attributes:{holabrain_profile:device,holabrain_field:"level"}};
+  }
+  const exportData=await historySeries(hass,"entry",target);
+  assert(exportData.series.level[0][1]==="0" && !JSON.stringify(exportData).includes("sensor."),"No entity IDs");
+  return "History isolated by entry and device";
+};
+</script></body></html>

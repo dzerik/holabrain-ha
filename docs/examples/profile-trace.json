@@ -1,0 +1,153 @@
+{
+  "device": {
+    "type": "0xF9",
+    "model": "TEST0001",
+    "subtype": "3",
+    "protocol": 1
+  },
+  "definitions": {
+    "ready": {
+      "name": "Готовность",
+      "type": "boolean",
+      "on": "1",
+      "off": "0"
+    },
+    "power": {
+      "name": "Питание",
+      "type": "boolean",
+      "on": "1",
+      "off": "0",
+      "when": {
+        "ready": "1"
+      }
+    },
+    "mode": {
+      "name": "Режим",
+      "type": "enum",
+      "options": {
+        "1": "Обычный",
+        "2": "Тихий"
+      }
+    },
+    "level": {
+      "name": "Интенсивность",
+      "type": "integer",
+      "range": {
+        "min": 1,
+        "max": 3,
+        "step": 1
+      }
+    },
+    "temp": {
+      "name": "Температура",
+      "type": "number",
+      "unit": "°C"
+    }
+  },
+  "samples": [
+    {
+      "ready": "1",
+      "temp": 21.5
+    }
+  ],
+  "exchanges": [
+    {
+      "before": {
+        "power": "1",
+        "ready": "1"
+      },
+      "instruction": {
+        "power": "0"
+      },
+      "accepted": true,
+      "after": {
+        "power": "0"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "power": "0",
+        "ready": "1"
+      },
+      "instruction": {
+        "power": "1"
+      },
+      "accepted": true,
+      "after": {
+        "power": "1"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "mode": "2",
+        "ready": "1"
+      },
+      "instruction": {
+        "mode": "1"
+      },
+      "accepted": true,
+      "after": {
+        "mode": "1"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "mode": "1",
+        "ready": "1"
+      },
+      "instruction": {
+        "mode": "2"
+      },
+      "accepted": true,
+      "after": {
+        "mode": "2"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "level": "3",
+        "ready": "1"
+      },
+      "instruction": {
+        "level": "1"
+      },
+      "accepted": true,
+      "after": {
+        "level": "1"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "level": "1",
+        "ready": "1"
+      },
+      "instruction": {
+        "level": "2"
+      },
+      "accepted": true,
+      "after": {
+        "level": "2"
+      },
+      "source": "sse"
+    },
+    {
+      "before": {
+        "level": "2",
+        "ready": "1"
+      },
+      "instruction": {
+        "level": "3"
+      },
+      "accepted": true,
+      "after": {
+        "level": "3"
+      },
+      "source": "sse"
+    }
+  ]
+}

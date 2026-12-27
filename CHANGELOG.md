@@ -7,6 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.2] - 2026-12-27
+
+This stable HACS update introduces **Device Laboratory (Alpha)** under
+**HolaBrain → Diagnostics** for administrators. Existing installations can
+continue using their appliances without configuring the laboratory.
+
+### Feature status
+
+- **Stable** — existing device controls on verified models. Only the dishwasher
+  category has been tested on physical hardware.
+- **Beta** — generated dashboard cards.
+- **Alpha** — the laboratory and profile generation. Preview additional
+  read-only sensors before applying changes to matching appliances. Automatic
+  discovery across the account is off by default.
+- **Experimental** — offline plugin analysis and optional command-line AI
+  suggestions. The HA panel opens reports prepared on a separate computer.
+
+See the [laboratory guide](https://github.com/dzerik/holabrain-ha#device-laboratory-alpha)
+for screenshots, scope and limitations.
+
+### Added
+
+- Mark the laboratory as Alpha in the panel, show a dismissible first-visit
+  notice and explain how to start with no reports, fields or compatible models.
+- Generate local laboratory reports, model-specific profiles and cards in one run from diagnostics, plugin catalogs and optional history.
+- Preview and apply read-only profiles in the administrator laboratory, export Recorder history and undo the last account change.
+- Group generated Lovelace card readings by plugin screen and retain their localized labels.
+- Index local plugin packages and compare device definitions, program coverage and changes across plugin versions.
+- Inspect command evidence and verify action sequences against offline scenarios.
+- Replay recorded appliance cycles on a virtual clock and inspect their temperature curves and transition matrix.
+- Review uncertain profile fields using local checks or opt-in model suggestions without granting write access.
+- Analyze recorded cycles, phase durations, temperature changes and observed transitions using local HA history.
+- Generate model-scoped Lovelace cards and interactive offline previews with live HA entity binding, cycle actions, program options and control guards.
+- Generate model-specific HA configuration from account diagnostics and local profiles, review excluded fields and display checked sensor labels.
+- Learn read-only appliance fields and review HTTP/SSE correlations from local HA journals.
+- Explore plugin screens, program codes and settings in the offline dashboard and optionally use localized card labels.
+- Simulate local transitions, interlocks and command previews in the offline dashboard and replay saved scenarios with Node.js.
+- Preserve action-specific payloads and conditional arguments, with bounded numeric expressions for derived readings.
+- Compare status, cloud and codec fields, including ambiguous matches and disagreements in paired samples.
+- Inspect typed values, ranges, units and direction-specific codec mappings without granting write access.
+- Generate offline profile explorers and native Lovelace card layouts with explicit entity bindings.
+- Audit generated profiles offline for field, command, guard and evidence changes, with an optional post-build HA registry comparison.
+- Load local scalar profiles after model matching and require confirmed status changes for controls.
+- Combine partial state machines with units, choices, guards and verified per-code status changes.
+- Capture JS reads and requested keys offline using synthetic state and mocked bridges.
+- Probe local Lua codecs with bounded synthetic inputs and retain field dependencies without frames.
+- Merge local JS, Weex, Lua, cloud capability and HA evidence with source digest checks.
+- Keep model identity, field sources, verification levels and codec namespaces in offline profiles.
+- The optional offline Weex analyzer follows commands across screen files and
+  imported dictionaries. Filter by field or condition in the viewer and check
+  a call against the original file using its SHA-256 digest.
+- The offline plugin viewer traces button presses through confirmation dialogs,
+  shows shared control checks, and simulates reachable interface states. For
+  recognized reducers, compare a prediction with a manually entered status.
+- Generate [partial state machines](https://github.com/dzerik/holabrain-ha/blob/v0.64.2/docs/plugin-analysis.md#state-machines) from
+  React Native, Weex and Lua sources. Browse the local rules, actions and
+  source locations in Markdown or an offline HTML report.
+- Contributors can [inspect local appliance plugins](https://github.com/dzerik/holabrain-ha/blob/v0.64.2/docs/plugin-analysis.md),
+  compare field names across versions and check them against Home Assistant
+  diagnostics offline. The tool runs separately from Home Assistant.
+
+### Fixed
+
+- Keep the selected programme across a brief missing idle stage at cycle start
+  without counting a second observation. Explicit programme loss and power loss
+  still break continuity.
+- Distinguish imported hypotheses from local rules and actual model responses.
+- Use pre-rendered diagram elements in the offline plugin viewer. Report data
+  selects a diagram by index and cannot set the image URL.
+- Profile cards show known values for locked number controls and explain a shared
+  lock once. Profile readings now keep their original field names alongside
+  localized labels in a separate section.
+- The dishwasher panel and dashboard card show only the stages in the reported
+  cycle. A missing or conflicting plan leaves the current stage visible on its
+  own. An unknown running state during a stage no longer suggests a pause or
+  offers a cycle action.
+- Remaining time and finish estimates respect the HA duration unit. Powering
+  off or losing the power entity clears stale cycle readings from the header.
+
 ## [0.36.2] - 2026-12-26
 
 This release brings programme planning, consumption charts and maintenance
@@ -790,7 +869,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.64.2...HEAD
+[0.64.2]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...v0.64.2
 [0.36.2]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...v0.36.2
 [0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1

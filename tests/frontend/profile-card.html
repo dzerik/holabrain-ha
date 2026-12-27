@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Profile card integration checks</title></head>
+<body>
+<script type="module">
+import "../../custom_components/holabrain/www/holabrain-card.js";
+
+function assert(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+window.runProfileCardChecks = async function () {
+  const scope={type:"0xE1",model:"TEST0001",protocol:1,subtype:null};
+  const config={type:"custom:holabrain-card",profile:{schema:1,device:scope,fields:{level:"sensor"}}};
+  const calls=[];
+  const hass={language:"en",states:{},devices:{},entities:{},callService:async(...a)=>calls.push(a)};
+  for(const id of ["one","two","another"]) {
+    hass.devices[id]={id,model:scope.model,name:id};
+    const identity=id==="another"?{...scope,protocol:2}:scope;
+    function entity(local,role,state,attrs={},hidden=false) {
+      const entity_id=local+"_"+id;
+      hass.entities[entity_id]={platform:"holabrain",device_id:id,entity_id,hidden_by:hidden?"user":null};
+      hass.states[entity_id]={entity_id,state,attributes:{holabrain_role:role,...attrs}};
+    }
+    entity("sensor.reply","command_status","idle",{holabrain_profile:identity,holabrain_state:"standby"});
+    entity("switch.renamed","power","on");
+    entity("button.run","start_cycle","unknown");
+    entity("sensor.temperature",null,"7",{holabrain_profile:identity,holabrain_field:"level"});
+    entity("switch.hidden","extra","off",{},true);
+    entity("select.choice","program_select","eco",{options:["eco","rapid"]});
+  }
+  const card=document.createElement("holabrain-card");
+  card.setConfig(config);
+  card.hass=hass;
+  document.body.append(card);
+  await card.updateComplete;
+  const view=card.shadowRoot.querySelector("holabrain-profile-view");
+  await view.updateComplete;
+  const root=view.shadowRoot;
+  assert(!root.querySelector("button") && root.textContent.includes("Several"),"No implicit choice");
+  const editor=card.constructor.getConfigElement();
+  editor.setConfig(config);
+  editor.hass=hass;
+  document.body.append(editor);
+  await editor.updateComplete;
+  const pick=editor.shadowRoot.querySelector("select");
+  assert(pick.options.length===3,"Editor excludes other protocol");
+  editor.addEventListener("config-changed",e=>card.setConfig(e.detail.config));
+  pick.value="two";
+  pick.dispatchEvent(new Event("change"));
+  await card.updateComplete;
+  await view.updateComplete;
+  assert(root.querySelector("h2").textContent==="two","Explicit device binding");
+  assert(!root.querySelector("[role=switch]"),"Hidden controls filtered");
+  const select=root.querySelector("select");
+  select.value="rapid";
+  select.dispatchEvent(new Event("change"));
+  await view.updateComplete;
+  assert(calls[0][2].entity_id==="select.choice_two" && calls[0][2].option==="rapid","HA target");
+  assert(select.value==="eco","Wait for actual HA state");
+  const publish=async()=>{
+    card.hass={...hass,states:{...hass.states}};
+    await card.updateComplete;
+    await view.updateComplete;
+  };
+  hass.states["select.choice_two"]={...hass.states["select.choice_two"],state:"rapid"};
+  await publish();
+  assert(select.value==="rapid","Displayed program follows HA");
+  const start=root.querySelector('[data-action="start"]');
+  start.click();start.click();
+  await view.updateComplete;
+  assert(calls.length===2 && calls[1][0]==="button" && calls[1][1]==="press" &&
+    calls[1][2].entity_id==="button.run_two","One request while pending");
+  const button=hass.states["button.run_two"];
+  hass.states["button.run_two"]={...button,attributes:{...button.attributes,holabrain_blocked:"door_open"}};
+  await publish();
+  assert(start.disabled && root.textContent.includes("Door open"),"Guard reason");
+  root.querySelector('[data-action="power"]').click();
+  assert(calls.length===3 && calls[2][2].entity_id==="switch.renamed_two","Power exemption");
+  card.setConfig({...config,device:"gone"});
+  await card.updateComplete;
+  await view.updateComplete;
+  assert(!root.querySelector("button"),"Missing device never switches targets");
+  editor.remove();card.remove();
+  return "Profile-specific editor, service targets, pending actions, constraints and state changes";
+};
+
+function sampleProfile(type="0xE1") {
+  const scope={type,model:"TEST0001",protocol:1,subtype:null};
+  const fields={},states={},calls=[];
+  const view=document.createElement("holabrain-profile-view");
+  function add(id,role,state,attrs={}) {
+    states[id]={entity_id:id,state,attributes:{holabrain_role:role,...attrs}};
+    if(attrs.holabrain_field) fields[attrs.holabrain_field]=id.split(".")[0];
+    return states[id];
+  }
+  add("sensor.reply","command_status","idle",{holabrain_profile:scope,holabrain_state:"power_off"});
+  add("switch.power","power","off");
+  async function render(language="ru",layout) {
+    const ids=Object.keys(states);
+    view.profile={schema:1,device:scope,fields,layout};
+    view.devices=[{id:"sample",name:"Test",model:scope.model,entityIds:ids,visibleEntityIds:ids}];
+    view.hass={language,states,callService:async(...args)=>calls.push(args)};
+    if(!view.isConnected) document.body.append(view);
+    await view.updateComplete;
+    return view.shadowRoot;
+  }
+  return {scope,add,render,calls,states};
+}
+
+window.runProfileLayoutChecks = async function () {
+  const {scope,add,render,calls,states}=sampleProfile("0xDB");
+  const layout={groups:[{keys:["water","heat"],titles:{ru:"Режим стирки"}}],
+    labels:{water:{ru:"Расход воды"},heat:{ru:"Нагрев"}}};
+  const attrs=key=>({holabrain_profile:scope,holabrain_field:key});
+  add("sensor.heat",null,"7",attrs("heat"));
+  const water=add("sensor.water",null,"0",attrs("water"));
+  add("sensor.other",null,"9",attrs("extra"));
+  add("sensor.temp","temperature","23");
+  states["sensor.reply"].attributes.holabrain_state="running";
+  add("select.mode","program","cotton",{reported_cycle_stages:["wash","spin"]});
+  add("sensor.stage","washing_phase","spin",{options:["wash","spin"]});
+  const root=await render("ru",layout);
+  const fields=root.querySelector(".fields");
+  assert(root.querySelectorAll("details").length===2,"Separate built-in readings");
+  assert(fields.querySelector("h3").textContent==="Режим стирки","Group title");
+  assert([...fields.querySelectorAll("code")].map(e=>e.textContent).join()==="water,heat,extra",
+    "Original order and unmatched fields");
+  assert(fields.querySelector("button").textContent.includes("Расход воды"),"Translated label");
+  assert(root.querySelector(".hero").textContent.includes("2 из 2"),"Live stage counter");
+  water.attributes.friendly_name="Мой счётчик";
+  states["sensor.reply"].attributes.holabrain_state="standby";
+  await render("ru",layout);
+  assert(fields.querySelector("button").textContent.includes("Мой счётчик"),"Personal name");
+  assert(!root.querySelector(".rail"),"No stale progress");
+  assert(!calls.length,"No commands from layout");
+  const native=sampleProfile("0xAC");
+  native.add("climate.device",null,"cool",{current_temperature:26,temperature:21});
+  const panel=await native.render();
+  assert(panel.querySelector(".metrics").textContent.includes("26"),"Ambient temperature");
+  assert(panel.querySelector(".metrics").textContent.includes("21"),"Target temperature");
+  return true;
+};
+
+window.runProfileIndicatorsChecks = async function () {
+  const {scope,add,render}=sampleProfile("0x13");
+  const bulb=add("light.light",null,"on",{brightness:128});
+  add("binary_sensor.door","door","off");
+  const auto=add("switch.auto",null,"off",{holabrain_profile:scope,holabrain_field:"auto",
+    holabrain_blocked:"child_lock"});
+  const layout={groups:[{keys:["auto"],titles:{ru:"Автоматика"}}],labels:{auto:{ru:"Ночник"}}};
+  const root=await render("ru",layout);
+  assert(root.querySelector(".metrics").textContent.includes("50 %"),"Active light level");
+  assert(root.querySelector(".grid .indicator.off"),"Known binary reading");
+  const button=root.querySelector("[role=switch]");
+  assert(button.disabled && button.getAttribute("aria-label")==="Ночник","Blocked translated control");
+  bulb.state="off";
+  auto.attributes.friendly_name="Мой свет";
+  await render("ru",layout);
+  assert(!root.querySelector(".metrics"),"No stale light level");
+  assert(button.getAttribute("aria-label")==="Мой свет","Personal setting title");
+  return true;
+};
+
+window.runProfileLockedChecks = async function () {
+  const {add,render,calls}=sampleProfile();
+  const guard={holabrain_blocked:"appliance_off"};
+  const level=add("number.level","rinse_aid_level","2.0",{min:0,max:5,step:1,...guard});
+  add("number.other","water_softener","0",{min:0,max:6,step:1,...guard});
+  const root=await render();
+  const inputs=[...root.querySelectorAll("input")];
+  assert(inputs.length===2 && inputs.every(i=>i.disabled),"Both settings stay locked");
+  assert(inputs[0].valueAsNumber===2 && inputs[1].valueAsNumber===0,"Locked values including zero visible");
+  inputs[0].value="3";
+  inputs[0].dispatchEvent(new Event("change"));
+  assert(calls.length===0,"Blocked input cannot write");
+  level.state="unknown";
+  await render();
+  assert(inputs[0].value==="" && inputs[0].placeholder==="—","Unknown is not a stale value or zero");
+  return "Locked numbers remain readable";
+};
+
+window.runProfileReasonsChecks = async function () {
+  const {add,render}=sampleProfile();
+  add("select.program","program_select","eco",{options:["eco"],holabrain_blocked:"appliance_off"});
+  const zone=add("select.zone","wash_zone","both",{options:["both"],holabrain_blocked:"appliance_off"});
+  const root=await render();
+  assert(root.textContent.split("Питание выключено").length===2,"Shared reason appears once");
+  zone.attributes.holabrain_blocked="child_lock";
+  await render("en");
+  const rows=[...root.querySelectorAll("label")];
+  assert(rows[0].textContent.includes("Power is off") && rows[1].textContent.includes("Child lock"),
+    "Different guards stay with the right controls");
+  return "Shared and distinct guard reasons";
+};
+
+window.runProfileReadingsChecks = async function () {
+  for(const type of ["0xE1","0xDB"]) {
+    const {scope,add,render,calls}=sampleProfile(type);
+    add("sensor.temp","temperature","23",{friendly_name:"Температура"});
+    const reading=add("sensor.wash",null,"0",{holabrain_profile:scope,holabrain_field:"washTemp",
+      friendly_name:"Test Wash temp"});
+    add("sensor.uv",null,"1",{holabrain_profile:scope,holabrain_field:"UV",friendly_name:"Test Uv"});
+    const root=await render();
+    const groups=root.querySelectorAll("details");
+    assert(groups.length===2 && groups[0].textContent.includes("Температура") &&
+      !groups[0].textContent.includes("washTemp"),"Separate ordinary and profile readings");
+    const field=groups[1].querySelector("button");
+    assert(field.textContent.includes("washTemp") && field.textContent.includes("0"),"Original field and value");
+    assert(field.textContent.includes("Температура мойки")===(type==="0xE1"),"Label scoped to dishwasher");
+    let target;
+    root.host.addEventListener("hass-more-info",event=>target=event.detail.entityId);
+    field.click();
+    assert(target==="sensor.wash" && !calls.length,"Open history for the original sensor");
+    await render("en");
+    assert(field.textContent.includes("Wash temp"),"English name retained");
+    reading.attributes.friendly_name="Test Моя подпись";
+    await render();
+    assert(field.textContent.includes("Моя подпись"),"Personal name wins");
+    root.host.remove();
+  }
+  return "Profile keys, labels, isolation and history";
+};
+</script>
+</body></html>

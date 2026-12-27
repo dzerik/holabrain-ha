@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass
 
 import httpx
+from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -28,6 +29,7 @@ from .coordinator import HolabrainCoordinator, async_cleanup_entry_storage
 from .debug import get_debug_manager
 from .debug_services import async_setup_debug_services
 from .dishwasher_schedule import async_setup_schedule_services
+from .generated import GeneratedProfiles
 from .history import async_setup_history_services
 from .http_client import async_create_http_client
 from .maintenance import async_setup_maintenance
@@ -36,6 +38,7 @@ from .panel import (
     async_register_static_path,
     async_unregister_panel,
 )
+from .profile_lab import LabSettings, lab_store, laboratory
 from .services import async_setup_services
 from .store import ConfigEntryTokenStore
 
@@ -89,6 +92,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_schedule_services(hass)
     async_setup_history_services(hass)
     async_setup_maintenance(hass)
+    websocket_api.async_register_command(hass, laboratory)
     return True
 
 
@@ -111,6 +115,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HolabrainConfigEntry) ->
             country=entry.data.get("country", "RU"), device_id=device_id, trace_sink=binding.emit,
         )
         coordinator = HolabrainCoordinator(hass, entry, client, debug_binding=binding)
+        coordinator.generated_profiles = await hass.async_add_executor_job(
+            GeneratedProfiles.load, hass.config.path("holabrain_profiles")
+        )
+        coordinator.generated_profiles.lab = LabSettings(
+            await lab_store(hass, entry.entry_id).async_load()
+        )
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = HolabrainData(coordinator=coordinator, client=client, http=http)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -172,6 +182,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     certificate is key material, which must not outlive the account it belongs to.
     """
     await async_cleanup_entry_storage(hass, entry.entry_id)
+    await lab_store(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(

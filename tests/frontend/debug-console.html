@@ -220,6 +220,7 @@ window.runDebugChecks = async () => {
   assert(element("sse-status")?.textContent.includes("Connected"), "SSE readiness is separate");
   assert(element("sse-messages")?.textContent.includes("1/2"), "SSE applied and received counts");
   assert(element("view-entities").getAttribute("aria-pressed") === "true", "Entities first");
+  assert(element("view-lab").textContent.includes("Alpha"), "Lab status visible before opening");
   await click("view-journal");
   assert(element("device").value === "appliance-demo-a" && !element("snapshot-a").disabled,
     "Preselect the single appliance and enable its snapshots");

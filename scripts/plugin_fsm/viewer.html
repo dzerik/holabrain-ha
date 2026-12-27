@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>HolaBrain · Автоматы приборов</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#163632;--muted:#56716b;--green:#00675a;--line:#d5e0dc;--paper:#f5f8f6}
+body{margin:0;color:var(--ink);font:15px/1.5 system-ui,sans-serif;background:var(--paper)}
+header,main{max-width:1800px;margin:auto}
+header,.toolbar,.top,.legend,.controls{display:flex;align-items:center;gap:12px}
+header{padding:20px 30px;border-bottom:1px solid var(--line);justify-content:space-between}
+header b{font-size:21px;letter-spacing:-.7px}header b::before{content:"";display:inline-block;width:15px;height:15px;border:4px solid var(--green);border-radius:50%;margin:0 10px -2px 0}
+button,select{background:white;border:1px solid var(--line);border-radius:7px;padding:8px 12px;font:inherit;color:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--green)}
+:focus-visible{outline:3px solid #009c8a;outline-offset:3px}
+main{padding:24px 30px}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,2.1vw,32px);letter-spacing:-.75px;overflow-wrap:anywhere}
+h2{font-size:17px}
+.small,#source,.legend{color:var(--muted);font-size:13px}
+#source,code,.mono{font:13px/1.55 ui-monospace,monospace;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,27%,405px);gap:22px;margin-top:18px}
+.top{justify-content:space-between;flex-wrap:wrap}
+.toolbar{gap:8px;flex-wrap:wrap}
+select{max-width:100%;font-size:14px}
+#package{font-weight:600;min-width:160px}
+#axis{max-width:min(430px,93vw)}
+.figure,aside{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:white}
+.toolbar{justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.legend{gap:10px;flex-wrap:wrap}
+.legend i{display:inline-block;vertical-align:middle;width:19px;border-top:2px solid #587471;margin-right:5px}
+.legend i.dash{border-top-style:dashed}
+.controls{gap:4px}
+.controls button{font-size:14px;padding:5px 10px;min-width:34px}
+#canvas{height:clamp(445px,66vh,880px);overflow:auto;background:radial-gradient(#dce7e3 .8px,transparent 1px) 0 0/19px 19px}
+#canvas img{width:100%;height:100%;display:block;object-fit:contain;object-position:center;padding:12px}
+#note{padding:13px 18px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+aside{align-self:start}
+aside h2{padding:16px 16px 5px}
+#state{width:calc(100% - 32px);margin:7px 16px;color:var(--green)}
+nav{display:flex;border-bottom:1px solid var(--line);padding:0 12px;gap:12px;flex-wrap:wrap}
+nav button{font-size:13px;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 0}
+nav button[aria-pressed=true]{color:var(--green);border-color:var(--green);font-weight:650}
+#list{max-height:calc(66vh - 16px);overflow:auto}
+article{padding:15px 16px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;font-size:14px}
+article:last-child{border:0}
+article b{display:block;color:var(--green);font-size:14px}
+article code{display:block;margin:7px 0;color:#253f42;background:var(--paper);padding:6px 9px;border-radius:5px}
+article .small{margin-top:5px}
+#evidence{margin-top:16px;font-size:13px}
+#toggle{color:white;background:var(--green);font-weight:550;padding:7px 12px}
+#sim{padding:21px;min-height:440px}
+#sim label{display:flex;align-items:center;gap:7px;font-size:14px}
+#sim input{accent-color:var(--green);width:17px;height:17px}
+#inputs,#moves,.simtop{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+#inputs{background:var(--paper);padding:12px;border-radius:8px;gap:8px 18px}
+#moves button{text-align:left;font-size:14px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#moves button:disabled{background:#faf9f7;color:#837a6c;cursor:not-allowed}
+#moves b,#journey b{display:block;color:var(--green)}
+#moves button:disabled b{color:inherit}
+#moves .small{margin-top:6px;max-width:300px}
+#journey{padding-top:16px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+#reachable{padding-top:14px;font-size:14px}
+#compare{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#snapshot{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+#snapshot label{align-items:flex-start;flex-direction:column;gap:3px;font:13px monospace}
+#snapshot input{padding:7px;width:98px;height:36px;border-radius:6px;border:1px solid var(--line);font-size:15px}
+#comparison{font-size:14px;color:var(--green)}
+#reachable div{padding-top:5px;font:13px/1.5 monospace;overflow-wrap:anywhere}
+details summary{cursor:pointer;font-size:13px;color:var(--green);padding-top:6px}
+#current{font-size:18px;font-weight:600;max-width:100%}
+#actionsTitle{font-size:13px;font-weight:600;margin-bottom:8px;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:980px){.layout{grid-template-columns:1fr}#canvas{height:56vh}#list{max-height:none}}
+@media(max-width:660px){header,main{padding:14px}.top,header{align-items:flex-start;flex-direction:column}.layout{gap:12px}#axis,#package{width:100%}.toolbar{padding:10px}#canvas{height:47vh}}
+#catalogue{margin-top:18px}
+.screenFilters,.screenLine{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.screenFilters input{border:1px solid var(--line);border-radius:8px;flex:1;padding:10px;font:inherit;min-width:170px;color:inherit}
+.screenFilters>*{max-width:100%}
+.screenBody{display:grid;grid-template-columns:minmax(245px,31%) minmax(0,1fr);gap:18px;margin-top:18px}
+#matches,#command{background:white;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
+#matches{max-height:68vh;overflow:auto;align-self:start}
+#matches button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:13px 15px}
+#matches button:hover,#matches button[aria-pressed=true]{background:#e8f4ee}
+#matches button[aria-pressed=true]{box-shadow:inset 4px 0 var(--green)}
+#matches b{display:block;margin:3px 0;font-size:14px}
+#command{padding:20px;align-self:start}
+#command h2{flex:1}
+#command h3{margin:19px 0 7px;font-size:14px}
+.screenField{padding:10px 0;border-top:1px solid var(--line)}
+.screenField code{font-size:14px;font-weight:600;color:var(--green)}
+.screenGuard{color:#8b5616;font-size:13px}
+#catalogue select,#command input{max-width:100%}
+#command pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:12px;max-height:260px;overflow:auto}
+#switchView{font-weight:bold;color:white;background:var(--green)}
+@media(max-width:720px){.screenBody{grid-template-columns:100%;gap:12px}#matches{max-height:31vh}#command{padding:14px}.screenFilters>*{width:100%}}
+</style>
+<header><b>HolaBrain</b><label>Пакет &nbsp;<select id="package"></select></label></header>
+<main>
+<div class="top">
+<div><h1 id="pageTitle">Конечный автомат прибора</h1><p id="source"></p></div>
+<button id="switchView" hidden>Команды Weex</button>
+<select id="axis" aria-label="Группа состояний"></select>
+</div>
+<section id="catalogue" hidden>
+<div class="screenFilters">
+<input id="findField" type="search" placeholder="Поиск по полю, условию или экрану" aria-label="Поиск по командам">
+<select id="screenFile" aria-label="Файл экрана"></select>
+<select id="resolution" aria-label="Степень разбора">
+<option value="">Все вызовы</option><option value="partial">Неполные</option>
+<option value="conditional">С условиями</option><option value="literal">Без переменных</option>
+</select>
+<span class="small" role="status" id="totals"></span></div>
+<div class="screenBody"><div id="matches"></div><div id="command"></div></div>
+</section>
+<div class="layout" id="machine">
+<section class="figure">
+<div class="toolbar">
+<button id="toggle" hidden>Симулятор</button>
+<div class="legend"><span><i></i>Действие</span><span><i class="dash"></i>Условие</span><span>? &nbsp;Не определено</span></div>
+<div class="controls"><button id="minus" aria-label="Уменьшить">−</button><button id="reset">Вписать</button><button id="plus" aria-label="Увеличить">+</button></div>
+</div>
+<div id="canvas" tabindex="0"><img alt="Граф состояний выбранной группы" id="chart"></div>
+<div id="sim" hidden>
+<div class="simtop"><label>Состояние <select id="current"></select></label>
+<button id="back">Назад</button></div>
+<div id="inputs"></div><div id="actionsTitle">Переходы по команде</div>
+<div id="moves"></div>
+<div id="journey"></div>
+<details id="reachable" open><summary>Достижимые состояния</summary><div id="routes"></div></details>
+<details id="compare"><summary>Сверить с показаниями прибора</summary>
+<p class="small">Введите значения из одного отчёта. Поля остаются в этой вкладке.</p>
+<div id="snapshot"></div><div id="comparison" role="status"></div></details>
+</div>
+<p id="note"></p>
+</section>
+<aside>
+<h2>Результаты разбора</h2>
+<select id="state" aria-label="Связи узла"></select>
+<nav id="tabs"></nav>
+<div id="list"></div>
+</aside>
+</div>
+<p id="evidence" class="small">Разбор исходников без запуска плагина. Локальное изменение статуса показывает реакцию интерфейса. Для подтверждения перехода прибора нужны наблюдения. Координаты указаны как строка и байтовая колонка.</p>
+</main>
+<template id="diagrams"><!--DIAGRAMS--></template>
+<script type="application/json" id="data">/*REPORTS*/</script>
+<script type="module">
+/*SIMULATOR*/
+/*WEEX*/
+const reports=JSON.parse(document.getElementById("data").textContent);
+const el=id=>document.getElementById(id);
+const add=(parent,tag,text,cls="")=>{
+  const child=document.createElement(tag);child.className=cls;child.textContent=text;parent.append(child);return child;
+};
+const locationOf=site=>[site.line+":"+site.column,site.module==null?"":"модуль "+site.module].filter(Boolean).join(" · ");
+const pair=([k,v])=>k+"="+v;
+function zoom(factor){
+  const img=el("chart"),box=el("canvas");
+  const width=factor?Math.max(1,Math.min(8,(img.width/box.clientWidth)*factor)):1;
+  img.style.width=width*100+"%";img.style.height=width*100+"%";
+  if(!factor)box.scrollTo(0,0);
+}
+el("plus").onclick=()=>zoom(1.4);
+el("minus").onclick=()=>zoom(1/1.4);
+el("reset").onclick=()=>zoom(0);
+function fill(reset=true){
+  const report=reports[el("package").selectedIndex];
+  const {graph,groups}=report;
+  const group=groups[el("axis").selectedIndex];
+  el("list").replaceChildren();el("tabs").replaceChildren();
+  if(reset){
+    el("sim").hidden=true;el("toggle").hidden=true;
+    el("toggle").textContent="Симулятор";
+    document.querySelector(".controls").hidden=false;
+    document.querySelector(".legend").hidden=false;
+  }
+  el("canvas").hidden=!group||!el("sim").hidden;
+  el("state").hidden=!group;
+  if(!group){
+    el("source").textContent="Нет распознанных состояний";
+    el("note").textContent="Проверьте синтаксис и способ хранения состояний в исходнике.";
+    return;
+  }
+  if(reset){
+    el("state").replaceChildren();
+    add(el("state"),"option","Все узлы").value="";
+    for(const k of group.keys)add(el("state"),"option",graph.states[k].name).value=k;
+  }
+  const key=el("state").value;
+  const contains=k=>group.keys.includes(k);
+  const title=k=>graph.states[k]?.name||"?";
+  const actions=graph.transitions.filter(t=>contains(t.source)||(!t.source&&contains(t.target)));
+  const rules=graph.rules.map((r,i)=>({...r,n:i+1})).filter(r=>contains(r.target));
+  const links=actions.filter(t=>!key||t.source===key||t.target===key);
+  const tests=rules.filter(r=>!key||r.target===key);
+  el("source").textContent=graph.sources[group.source].file+" · "+group.keys.length+" сост. · "+actions.length+" действ.";
+  if(reset){
+    const diagram=el("diagrams").content.children.item(group.diagram).cloneNode(true);
+    diagram.id="chart";
+    el("chart").replaceWith(diagram);
+    zoom(0);
+  }
+  el("note").textContent=actions.length?"Сплошная стрелка показывает действие обработчика. Знак вопроса отмечает неизвестное состояние или вычисляемое значение команды.":rules.length?"Здесь видны правила вычисления состояния. Направление перехода между состояниями не установлено.":"В коде найдены значения. Порядок их перечисления не задаёт переходов.";
+  if(reset&&actions.some(t=>t.source&&t.target)){
+    prepareSimulator(group,actions,title,el("note").textContent,rules);
+  }
+  if(!el("sim").hidden)el("note").textContent=simulationNote;
+  const kinds={priority:"По приоритету",override:"Вложенная запись",mapping:"Преобразование",binding:"Локальная переменная"};
+  const tabs=[
+    ["Действия",links,(a,t)=>{
+      add(a,"b",title(t.source)+" → "+title(t.target));
+      if(t.guard)add(a,"div","Условие · "+t.guard,"mono");
+      if(Object.keys(t.command).length)add(a,"code",Object.entries(t.command).map(pair).join("  "));
+      add(a,"div",t.event+" · "+locationOf(t.at),"small");
+      for(const w of t.writes)add(a,"div","Запись "+title(w.state)+" · "+locationOf(w.at),"small");
+      if(t.path?.length||t.checks?.length){
+        const evidence=add(a,"details","");
+        add(evidence,"summary","Цепочка вызовов и проверки");
+        for(const hop of t.path||[])add(evidence,"div",hop.kind+" · "+locationOf(hop.at),"small");
+        for(const c of t.checks||[])add(evidence,"div",
+          (c.bypass?"Пропуск · ":"")+c.field+" "+c.op+" "+c.value+" · "+locationOf(c.at),"small");
+        if(t.order)add(evidence,"code",trace(t).map(k=>graph.states[k]?.name||k).join(" → "));
+      }
+    }],
+    ["Правила",tests,(a,r)=>{
+      add(a,"b",r.n+". "+title(r.target));
+      add(a,"code",r.guard==="otherwise"?"По умолчанию":r.guard);
+      add(a,"div",kinds[r.kind]+" · "+locationOf(r.at),"small");
+    }],
+    ["Узлы",key?[key]:group.keys,(a,key)=>{
+      const s=graph.states[key];
+      add(a,"b",s.name);
+      if(s.label)add(a,"code",s.label);
+      add(a,"div",locationOf(s.at),"small");
+      if(s.code_at)add(a,"div","Код "+s.code+" · "+locationOf(s.code_at),"small");
+    }]
+  ];
+  for(const [name,items,render] of tabs){
+    if(!items.length)continue;
+    const button=add(el("tabs"),"button",name+" "+items.length);
+    button.onclick=()=>{
+      for(const other of el("tabs").children)other.setAttribute("aria-pressed",other===button);
+      el("list").replaceChildren();el("list").scrollTop=0;
+      for(const item of items)render(add(el("list"),"article",""),item);
+    };
+  }
+  el("tabs").firstElementChild?.click();
+}
+const simulationNote="Локальная модель интерфейса. Входы заданы для примера. Реальные команды не отправляются. Учитываются только распознанные проверки.";
+function prepareSimulator(group,actions,title,diagramNote,rules){
+  const current=el("current"), history=[], facts={};
+  el("toggle").hidden=false;
+  el("toggle").onclick=()=>{
+    const active=el("sim").hidden;
+    el("sim").hidden=!active;el("canvas").hidden=active;
+    document.querySelector(".controls").hidden=active;
+    document.querySelector(".legend").hidden=active;
+    el("toggle").textContent=active?"К графу":"Симулятор";
+    el("note").textContent=active?simulationNote:diagramNote;
+    if(active) render();
+  };
+  current.replaceChildren();
+  for(const key of group.keys)add(current,"option",title(key)).value=key;
+  current.value=group.keys.find(k=>title(k)==="STANDBY")||actions.find(t=>t.source&&t.target).source;
+  current.onchange=()=>{history.length=0;render()};
+  el("back").onclick=()=>{
+    const edge=history.pop();
+    if(edge)current.value=edge.source;
+    render();
+  };
+  el("inputs").replaceChildren();
+  const inputs={
+    isOnline:["В сети",true,false,true],
+    isOffline:["Вне сети",true,false,false],
+    loading:["Загрузка",true,false,false],
+    childLock:["Блокировка",true,false,false],
+    doorstatus:["Дверь открыта","0","1",false],
+    remoteControl:["Удалённое управление","1","0",true],
+    runningStatus:["Сушка","DRY","WASH",false]
+  };
+  for(const field of new Set(actions.flatMap(constraints).map(c=>c.field))){
+    if(!Object.hasOwn(inputs,field))continue;
+    const [label,yes,no,initial]=inputs[field];
+    const row=add(el("inputs"),"label","");
+    const cb=add(row,"input","");cb.type="checkbox";cb.checked=initial;cb.name=field;
+    add(row,"span",label);
+    facts[field]=initial?yes:no;
+    cb.onchange=()=>{facts[field]=cb.checked?yes:no;render()};
+  }
+  el("inputs").hidden=!el("inputs").childElementCount;
+  const fields=new Set();
+  function findFields(expr){
+    if(!Array.isArray(expr))return;
+    if(expr[0]==="field")fields.add(expr[1]);
+    else expr.forEach(findFields);
+  }
+  for(const r of rules)findFields(r.predicate);
+  el("compare").hidden=!fields.size;
+  el("compare").open=false;
+  el("snapshot").replaceChildren();
+  for(const field of fields){
+    const row=add(el("snapshot"),"label",field);
+    const input=add(row,"input","");
+    input.name=field;input.autocomplete="off";input.oninput=compare;
+  }
+  function compare(){
+    const snapshot=Object.fromEntries([...el("snapshot").querySelectorAll("input")].map(
+      x=>[x.name,x.value.trim()]));
+    const verdict=classify(rules,snapshot);
+    el("comparison").textContent=verdict.state?
+      "По показаниям · "+title(verdict.state)+(verdict.state===current.value?
+      " · совпадает":" · в симуляторе "+title(current.value)):
+      verdict.missing&&verdict.missing!=="?"?"Проверьте поле "+verdict.missing:"Правило не распознано";
+  }
+  function render(){
+    compare();
+    const moves=el("moves");moves.replaceChildren();
+    el("back").disabled=!history.length;
+    for(const edge of actions.filter(t=>t.source===current.value)){
+      const failed=blocked(edge,facts);
+      const button=add(moves,"button","");
+      button.disabled=!!failed.length||!edge.target||edge.kind!=="local";
+      add(button,"b",title(edge.target)+(edge.event==="onConfirm"?" · подтверждение":""));
+      add(button,"div",Object.entries(edge.command).map(pair).join("  ")||edge.event,"small");
+      if(failed.length)add(button,"div","Блокирует · "+failed.join(", "),"small");
+      button.onclick=()=>{history.push(edge);current.value=edge.target;render()};
+    }
+    if(!moves.childElementCount)add(moves,"p","Нет известных исходящих действий.","small");
+    const log=el("journey");log.replaceChildren();
+    add(log,"b","История · "+history.length);
+    for(const t of history.slice(-5))add(log,"div",[title(t.source),...trace(t).map(k=>
+      group.keys.includes(k)?title(k):k)].join(" → "),"mono");
+    const paths=explore(actions,current.value,facts);
+    el("routes").replaceChildren();
+    for(const route of paths.values()){
+      if(route.length)add(el("routes"),"div",[title(current.value),...route.map(t=>title(t.target))].join(" → "));
+    }
+    if(paths.size===1)add(el("routes"),"div","При выбранных условиях переходов нет.");
+    el("state").value=current.value;
+    fill(false);
+  }
+}
+function loadPackage(){
+  const report=reports[el("package").selectedIndex];
+  el("axis").replaceChildren();
+  for(const g of report.groups)
+    add(el("axis"),"option",g.source+" / "+g.axis);
+  switchView(report, Boolean(report.graph.weex && !report.groups.length));
+}
+for(const r of reports)add(el("package"),"option",r.name);
+el("state").onchange=()=>{
+  if(!el("sim").hidden && el("state").value){
+    el("current").value=el("state").value;
+    el("current").onchange();
+  } else fill(false);
+};
+el("package").onchange=loadPackage;el("axis").onchange=fill;
+const requested=reports.find(r=>"#"+r.name+"/weex"===location.hash && r.graph.weex);
+if(requested)el("package").value=requested.name;
+loadPackage();
+if(requested)switchView(requested,true);
+</script>
+</html>

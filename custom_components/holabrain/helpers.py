@@ -17,6 +17,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import HolabrainCoordinator
+from .generated import GeneratedProfiles
 from .registry import CategorySpec, NumberSpec, SelectSpec, get_category
 
 _Spec = TypeVar("_Spec")
@@ -106,11 +107,15 @@ def build_entities(
     makes the call incremental, which is what lets a device paired after setup appear
     without restarting Home Assistant.
     """
-    return [
+    entities = [
         factory(coordinator, thing_code, spec)
         for thing_code, spec in iter_specs(coordinator, attribute)
         if seen is None or thing_code not in seen
     ]
+    profiles = getattr(coordinator, "generated_profiles", None)
+    if isinstance(profiles, GeneratedProfiles):
+        entities.extend(profiles.build(coordinator, attribute))
+    return entities
 
 
 @callback

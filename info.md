@@ -6,6 +6,11 @@ real-time status, automations and an optional dashboard.
 
 ## ⚠️ Early release (0.x) — read this first
 
+- **Device Laboratory (Alpha)** is optional and available to administrators under
+  **Diagnostics**. Additional readings may have uncertain meanings. Automatic
+  sensor discovery is off by default.
+  [How to try it →](https://github.com/dzerik/holabrain-ha#device-laboratory-alpha)
+
 - Only the **dishwasher** has been verified against physical hardware. The other five
   categories are modelled from the cloud API: they appear and create entities, but nobody has
   confirmed them on a real appliance yet, so a reading may be wrong or a control may be

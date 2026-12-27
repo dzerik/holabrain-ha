@@ -221,18 +221,43 @@ window.runCycleChecks = async () => {
   await update();
   assert(!preview() && root.querySelector(".hero-side time") &&
     root.querySelector(".subline").textContent.includes("eco"), "Running describes the actual wash");
-  assert(root.querySelector("holabrain-stage-bar").stages.map(s => s.id).join(",") === "main_wash,rinse,finished",
-    "Running stages match the reported combination, independent of the next draft");
+  assert(root.querySelector("holabrain-stage-bar").stages.map(s => s.id).join(",") === "main_wash,rinse",
+    "Show exactly the reported steps, independent of the next draft or a terminal state");
+  const remaining = hass.states["sensor.demo_remaining_time"];
+  remaining.state = "1.5";
+  remaining.attributes.unit_of_measurement = "h";
+  hass.states["sensor.demo_wash_stage"].state = "unknown";
+  await update();
+  assert(!root.querySelector(".stage") &&
+    root.querySelector(".hero-side holabrain-metric")?.value === "1 h 30 min",
+    "No assumed first stage, and the actual remaining time follows the HA display unit");
   hass.states["sensor.demo_wash_stage"].state = "drying";
   await update();
-  assert(root.querySelector("holabrain-stage-bar").stages.some(s => s.id === "drying"),
-    "A conflicting stage reported by the machine wins over the plan");
+  const stageOnly = () => !root.querySelector("holabrain-stage-bar") &&
+    root.querySelector(".stage")?.textContent.includes("drying");
+  assert(stageOnly(), "A conflicting plan shows only the reported stage, without invented steps");
+  delete select.attributes.reported_cycle_stages;
+  await update();
+  assert(stageOnly(), "The stage vocabulary is never a cycle plan");
+  select.attributes.reported_cycle_stages = ["rinse","drying"];
+  hass.states["switch.demo_running"].state = "unknown";
+  await update();
+  assert(stageOnly() && root.querySelector(".status").textContent.includes("Cycle status unknown") &&
+    !root.querySelector("time, [data-role-action=running], [data-role-action=start_cycle]"),
+    "A stage alone confirms neither pause nor progress or a safe cycle action");
   hass.states["switch.demo_running"].state = "off";
   await update();
-  assert(!root.querySelector("time"), "Paused cycle has no finish time");
+  assert(root.querySelector("holabrain-stage-bar")?.paused && !root.querySelector("time"),
+    "A confirmed pause shows the stage without a finish time");
+  hass.states["switch.demo_power"].state = "unavailable";
+  await update();
+  assert(!root.querySelector(".subline, .stage, .hero-side") &&
+    root.querySelector("[data-role-action=power]").disabled,
+    "Statistics and stale cycle state cannot make an unavailable power switch actionable");
   hass.states["switch.demo_power"].state = "off";
   delete select.attributes.cycle_previews;
   await update();
+  assert(!root.querySelector(".subline, .stage, .hero-side"), "Power off clears previous wash readings");
   assert(!preview() && root.querySelectorAll("[data-program]").length === 2,
     "Controls still work without a table");
   select.state = "unavailable";
