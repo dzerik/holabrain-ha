@@ -12,12 +12,13 @@ const matches = (a,b) => a && b && ["type","model","subtype","protocol"].every(k
 const describe = device => [device.type,device.model,device.subtype,device.protocol]
   .filter(v=>v!=null).join(" · ");
 const own = (o,k) => Object.hasOwn(o,k);
+const noticeKey = "holabrain.lab.alpha.v1";
 const terms = new Map(Object.entries({
   reading:"Показание",control:"Управление",builtin:"Встроено",codec:"Кодек",
   unobserved:"Нет наблюдений",excluded:"Исключено",no_model:"Нет модели",
   command_only:"Команда",conflict:"Противоречие",observed:"Наблюдение",
   automatic:"Автоматически",managed:"Лаборатория",file:"Из файла",
-  rules:"Правила",model:"Модель ИИ",revision:"Версии",family:"Модели",
+  revision:"Версии",family:"Модели",
   fields:"Поля",commands:"Команды",configuration:"Настройки",screens:"Экраны",
   programs:"Программы",features:"Возможности",
 }));
@@ -81,7 +82,7 @@ class Laboratory extends LitElement {
     hass:{attribute:false},entry:{attribute:false},reports:{attribute:false},
     targets:{state:true},index:{state:true},pending:{state:true},message:{state:true},
     draft:{state:true},automatic:{state:true},preview:{state:true},confirm:{state:true},
-    report:{state:true},page:{state:true},query:{state:true},
+    report:{state:true},page:{state:true},query:{state:true},notice:{state:true},
   };
 
   static styles=css`
@@ -119,6 +120,17 @@ class Laboratory extends LitElement {
     .actions{margin-top:14px}.pad{margin-top:10px}
     .hint{border-inline-start:4px solid var(--sea);background:var(--tint);padding:13px;margin:12px 0}
     .error{border-color:var(--error-color,#b24326)}
+    .alpha{display:inline-block;vertical-align:middle;border-radius:5px;background:#ffdf91;color:#5f3900;
+      font:700 11px/1.5 system-ui;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px}
+    .notice{border-color:#d58b04;background:color-mix(in srgb,var(--paper),#ffb300 8%)}
+    .notice p{max-width:76ch;margin-top:4px}
+    .notice a{color:inherit;text-underline-offset:3px}
+    .notice .actions{gap:20px;margin-top:8px;font-size:14px}
+    .notice button{min-height:36px;padding:5px 14px}
+    .guide{max-width:85ch;line-height:1.55}
+    #report-help{padding:0;border:none;margin-bottom:0}
+    #report-help summary{color:var(--primary-text-color,inherit)}
+    #report-help p{margin-top:5px}
     .scroll{max-height:56vh;overflow:auto;padding-right:6px}
     .entry{padding:12px 0;border-bottom:1px solid var(--line)}
     .entry:last-child{border:0}
@@ -133,7 +145,8 @@ class Laboratory extends LitElement {
 
   constructor(){
     super();this.targets=[];this.index=0;this.draft={};this.epoch=0;this.page="fields";
-    this.pending=false;this.query="";this.message="";
+    this.pending=false;this.query="";this.message="";this.notice=true;
+    try{this.notice=localStorage.getItem(noticeKey)!=="1"}catch{/* Storage may be disabled. */}
   }
   get offline(){return Array.isArray(this.reports) && !this.hass}
   get target(){return this.offline?this.reports[this.index]:this.targets[this.index]}
@@ -141,6 +154,29 @@ class Laboratory extends LitElement {
   get ru(){return this.offline || this.hass?.language?.startsWith("ru")}
   t(ru,en){return this.ru?ru:en}
   term(key){return this.ru?terms.get(key)||key:key}
+  origin(item,mode){
+    if(item.origin==="rules")return this.t("Правила","Rules");
+    if(item.origin==="model" && mode==="import")return this.t("Импортировано","Imported");
+    if(item.origin==="model" && mode==="model")return this.t("Ответ модели","Model response");
+    return this.t("Источник неизвестен","Unknown source");
+  }
+  alphaNotice(){
+    if(this.offline || !this.notice)return nothing;
+    const t=this.t.bind(this);
+    return html`<aside class="hint notice" id="lab-notice">
+      <strong>${t("Экспериментальные функции","Experimental features")}</strong>
+      <p>${t("Названия и назначение полей могут быть неточными. Проверьте выбранные датчики перед применением. Настройки действуют на все приборы этой модели в аккаунте.",
+        "Field labels and meanings may be inaccurate. Review the selected sensors before applying changes. Settings affect all matching appliances on this account.")}</p>
+      <div class="actions">
+        <button id="dismiss-alpha" @click=${()=>{
+          this.notice=false;
+          try{localStorage.setItem(noticeKey,"1")}catch{/* Dismiss for this view only. */}
+        }}>${t("Понятно","Got it")}</button>
+        <a href="https://github.com/dzerik/holabrain-ha#device-laboratory-alpha"
+          target="_blank" rel="noopener noreferrer">${t("Подробнее","Learn more")}</a>
+      </div>
+    </aside>`;
+  }
   updated(changed){
     if(changed.has("entry") && !this.offline)this.refresh();
     if(changed.has("reports") && this.offline)this.select(0);
@@ -222,7 +258,7 @@ class Laboratory extends LitElement {
     }
     if(!this.offline)tabs.push(["install",t("Настроить профиль","Configure profile")]);
     return html`
-      <section><div class="bar"><div><h2>${t("Лаборатория устройств","Appliance laboratory")}</h2>
+      <section><div class="bar"><div><h2>${t("Лаборатория устройств","Appliance laboratory")} <span class="alpha">Alpha</span></h2>
       <small>${t("Наблюдения, источники и проверка профиля","Observations, sources and profile review")}</small></div>
       ${list.length?html`<select id="target" aria-label=${t("Модель","Model")} ?disabled=${this.pending}
         @change=${e=>this.select(Number(e.target.value))}>
@@ -230,6 +266,7 @@ class Laboratory extends LitElement {
           ${r.name||r.device.type} · ${r.device.model||"—"} ${r.device.subtype||""}
           ${r.device.protocol==null?"":" · P"+r.device.protocol}
         </option>`)}</select>`:nothing}</div>
+      ${this.alphaNotice()}
       ${this.offline?nothing:html`<div class="actions">
         <button ?disabled=${this.pending} @click=${()=>this.refresh(target?.target)}>${t("Обновить","Refresh")}</button>
         ${target?html`<button ?disabled=${this.pending} @click=${()=>this.shadowRoot.querySelector("#file").click()}>
@@ -239,12 +276,20 @@ class Laboratory extends LitElement {
           }}>
           <button ?disabled=${this.pending||target.count!==1} @click=${this.history}>
             ${t("История за сутки · JSON","24h history · JSON")}</button>`:nothing}
-        </div><p class="sub pad">${t("Отчёт из папки laboratory открывается локально. Историю можно добавить при следующей сборке.",
-        "Open a local file from laboratory. Use the exported history with the next build.")}</p>`}
+        </div>
+        ${target && !d && !this.pending?html`<details id="report-help" class="guide sub pad">
+          <summary>${t("Как открыть циклы, команды и гипотезы?","How do I view cycles, commands and hypotheses?")}</summary>
+          <p>${t("Для настройки датчиков отчёт не нужен. Для анализа и сравнения откройте JSON из папки laboratory, созданный генератором на компьютере. Для просмотра циклов включите в сборку историю HA.",
+          "You can configure sensors now. For analysis and comparisons, open a JSON report from the laboratory folder generated on your computer. Include HA history in the report to replay cycles.")}</p>
+        </details>`:nothing}`}
       </section>
       ${this.message?html`<div role="alert" class="hint error">${this.message}</div>`:nothing}
       ${this.pending?html`<p role="status">${t("Загрузка…","Loading…")}</p>`:nothing}
-      ${!target?html`<p>${this.pending?"":t("Нет подходящих моделей","No matching devices")}</p>`:html`
+      ${!target?this.pending?nothing:html`<section id="no-target">
+        <h3>${t("Нет подходящих моделей","No matching devices")}</h3>
+        <p class="guide sub pad">${t("Выберите аккаунт и выполните «Поиск устройств». Для профиля нужен код модели из восьми латинских букв или цифр. Если его нет, проверьте данные прибора в диагностике.",
+          "Choose an account and scan for devices. Profiles require an eight-character model code using letters A–Z or digits. Check the device diagnostics if the code is missing.")}</p>
+      </section>`:html`
       <section class="stats">
         <div><small>${t("Полей","Fields")}</small><b>${rows.length}</b></div>
         ${d?html`<div><small>${t("Состояний в графе","Graph states")}</small><b>${d.graph?.states||0}</b></div>
@@ -286,7 +331,7 @@ class Laboratory extends LitElement {
       ${d.advice.hypotheses.length?d.advice.hypotheses.filter(h=>
         (h.text+" "+h.fields.join(" ")).toLowerCase().includes(this.query.toLowerCase()))
         .sort((a,b)=>Number(b.origin==="model")-Number(a.origin==="model")).map(h=>html`<div class="entry">
-        <b>${h.fields.join(", ")}</b> · ${this.term(h.origin)}<p>${h.text}</p><small>${h.sources.join(" · ")}</small></div>`):
+        <b>${h.fields.join(", ")}</b> · ${this.origin(h,d.advice.mode)}<p>${h.text}</p><small>${h.sources.join(" · ")}</small></div>`):
         html`<p class="pad">${t("Нет предложений","No suggestions")}</p>`}</section>`;
     if(this.page==="actions")return html`<section><h3>${t("Проверка команд","Command review")}</h3>
       <p class="sub">${t("Сценариев пройдено","Scenarios passed")} ${d.actions.totals.passed} / ${d.actions.totals.scenarios}</p>
@@ -302,6 +347,11 @@ class Laboratory extends LitElement {
         ${t("Параметры","Parameters")} · ${a.parameters}</div>
         <b>${a.mode==="verified"?t("Проверено","Verified"):t("Симуляция","Simulation")}</b>
       </div>`)}</section>`;
+    if(!rows.length)return html`<section id="no-fields"><h3>${t("Нет дополнительных полей","No additional fields")}</h3>
+      <p class="guide sub pad">${d?t("В отчёте нет описаний полей.","This report contains no field descriptions."):
+        t("Здесь появляются дополнительные числовые показания. Проверьте связь с прибором и нажмите «Обновить» после изменения состояния. Штатные датчики уже доступны в HA.",
+        "Additional numeric readings appear here. Check the appliance connection and refresh after a state change. Built-in sensors are shown in HA.")}</p>
+    </section>`;
     const search=this.query.toLowerCase();
     return html`<section><div class="bar"><h3>${t("Словарь полей","Field dictionary")}</h3>
       <input type="search" placeholder=${t("Поиск по ключу","Find field")} .value=${this.query}

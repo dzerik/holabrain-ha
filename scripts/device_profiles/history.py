@@ -225,12 +225,38 @@ def _align(frames: list, field: str | None) -> tuple[list, list]:
     aligned = []
     labels = []
     last = {}
+    pending_program = None
     for at, updates in frames:
         if aligned and (at - aligned[-1][0]).total_seconds() > 6 * 3600:
             # Close at the last observation, never add the outage to the duration.
             aligned.append((aligned[-1][0], dict.fromkeys(last)))
             labels.append(None)
             last.clear()
+        # Recorder only repeats the programme when it changes. HA can briefly clear
+        # the phase between idle and start while the programme stays available.
+        if (
+            field in updates
+            and updates[field] is None
+            and last.get(field) in ("idle", "standby", "delay")
+            and last.get("program") is not None
+        ):
+            pending_program = (at, last["program"], len(aligned))
+        if pending_program is not None:
+            since, program, gap = pending_program
+            if (
+                (at - since).total_seconds() > 1
+                or "program" in updates
+                or updates.get("power", "on") in (None, False, "0", "off", "power_off")
+                or updates.get("machine_status") in ("off", "power_off")
+            ):
+                pending_program = None
+            elif updates.get(field) is not None:
+                if updates[field] not in _INACTIVE:
+                    # Undo only inferred resets. Carrying a value is not a new sample.
+                    for _, interrupted in aligned[gap:]:
+                        interrupted.pop("program", None)
+                    last["program"] = program
+                pending_program = None
         if field in updates and updates[field] is None:
             updates = {**dict.fromkeys(last), **updates}
         last.update(updates)

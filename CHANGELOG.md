@@ -7,8 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-27
+
+This stable HACS update introduces **Device Laboratory (Alpha)** under
+**HolaBrain → Diagnostics** for administrators. Existing installations can
+continue using their appliances without configuring the laboratory.
+
+### Feature status
+
+- **Stable** — existing device controls on verified models. Only the dishwasher
+  category has been tested on physical hardware.
+- **Beta** — generated dashboard cards.
+- **Alpha** — the laboratory and profile generation. Preview additional
+  read-only sensors before applying changes to matching appliances. Automatic
+  discovery across the account is off by default.
+- **Experimental** — offline plugin analysis and optional command-line AI
+  suggestions. The HA panel opens reports prepared on a separate computer.
+
+See the [laboratory guide](https://github.com/dzerik/holabrain-ha#device-laboratory-alpha)
+for screenshots, scope and limitations.
+
 ### Added
 
+- Mark the laboratory as Alpha in the panel, show a dismissible first-visit
+  notice and explain how to start with no reports, fields or compatible models.
 - Generate local laboratory reports, model-specific profiles and cards in one run from diagnostics, plugin catalogs and optional history.
 - Preview and apply read-only profiles in the administrator laboratory, export Recorder history and undo the last account change.
 - Group generated Lovelace card readings by plugin screen and retain their localized labels.
@@ -39,15 +61,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The offline plugin viewer traces button presses through confirmation dialogs,
   shows shared control checks, and simulates reachable interface states. For
   recognized reducers, compare a prediction with a manually entered status.
-- Generate [partial state machines](docs/plugin-analysis.md#state-machines) from
+- Generate [partial state machines](https://github.com/dzerik/holabrain-ha/blob/v0.64.1/docs/plugin-analysis.md#state-machines) from
   React Native, Weex and Lua sources. Browse the local rules, actions and
   source locations in Markdown or an offline HTML report.
-- Contributors can [inspect local appliance plugins](docs/plugin-analysis.md),
+- Contributors can [inspect local appliance plugins](https://github.com/dzerik/holabrain-ha/blob/v0.64.1/docs/plugin-analysis.md),
   compare field names across versions and check them against Home Assistant
   diagnostics offline. The tool runs separately from Home Assistant.
 
 ### Fixed
 
+- Keep the selected programme across a brief missing idle stage at cycle start
+  without counting a second observation. Explicit programme loss and power loss
+  still break continuity.
+- Distinguish imported hypotheses from local rules and actual model responses.
 - Profile cards show known values for locked number controls and explain a shared
   lock once. Profile readings now keep their original field names alongside
   localized labels in a separate section.
@@ -841,7 +867,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...HEAD
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.64.1...HEAD
+[0.64.1]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...v0.64.1
 [0.36.2]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...v0.36.2
 [0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1

@@ -65,6 +65,8 @@ class HolabrainDebugPanel extends LitElement {
         background:color-mix(in srgb,var(--hb-accent) 15%,transparent); font-weight:600; }
       .views button[aria-pressed=true] ha-icon { color:var(--hb-accent); }
       .views ha-icon { --mdc-icon-size:18px; }
+      .views .alpha { padding:2px 6px; border-radius:5px; font-size:10px; font-weight:700;
+        background:#ffdf91; color:#5f3900; letter-spacing:.04em; text-transform:uppercase; }
       .recording { display:inline-flex; align-items:center; gap:6px; color:var(--hb-muted);
         font-size:13px; line-height:1.45; }
       .record-dot, .recording.active::before { content:""; width:8px; height:8px; flex:none;
@@ -166,6 +168,7 @@ class HolabrainDebugPanel extends LitElement {
       @media (max-width:700px) {
         .views { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; }
         .views button { justify-content:start; text-align:left; font-size:13px; padding:8px; }
+        #view-lab { flex-wrap:wrap; row-gap:3px; }
         .capture .recording { min-height:0; flex-basis:100%; }
         .profile-form { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:12px; }
         .profile-form button { grid-column:1/-1; }
@@ -643,6 +646,7 @@ class HolabrainDebugPanel extends LitElement {
             this._view = key;
             if (key === "requests") openRequests(this);
           }}><ha-icon icon=${icon}></ha-icon>${t(label)}
+          ${key==="lab" ? html`<span class="alpha">Alpha</span>` : nothing}
           ${key==="journal" && capture?.active ? html`<span class="record-dot" role="img"
             aria-label=${t("debug_active")} title=${t("debug_active")}></span>` : nothing}</button>`)}
     </div>

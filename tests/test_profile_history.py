@@ -256,6 +256,45 @@ def test_machine_status_overrides_stale_stage_and_selects_complete_episode() -> 
     }
 
 
+@pytest.mark.parametrize(
+    ("delay", "changed", "expected"),
+    [
+        ("01.540", {}, "eco"),
+        ("02", {}, "eco"),
+        ("02.001", {}, None),
+        ("01.540", {"program": "unknown"}, None),
+        ("01.540", {"program": "intensive"}, "intensive"),
+        ("01.540", {"power": "off"}, None),
+        ("01.540", {"power": "unavailable"}, None),
+    ],
+)
+def test_independent_program_during_a_brief_idle_phase_gap(delay, changed, expected) -> None:
+    start = "2026-01-01T10:00:"
+    series = {
+        "program": [[start + "00Z", "eco"]],
+        "power": [[start + "00Z", "on"]],
+        "wash_stage": [
+            [start + "00Z", "idle"],
+            [start + "01Z", "unknown"],
+            [start + delay + "Z", "main_wash"],
+            [start + "30Z", "finished"],
+        ],
+    }
+    for key, value in changed.items():
+        series[key].append([start + "01.2Z", value])
+    if "power" in changed:
+        series["power"].append([start + "01.4Z", "on"])
+    result = _report(**series)
+    assert len(result["cycles"]) == 1
+    assert result["cycles"][0]["program"] == expected
+    assert result["episode"][0]["state"].get("program") == expected
+    if expected == "eco":
+        assert result["fields"]["program"]["samples"] == 1
+    if expected:
+        assert result["cycles"][0]["complete"]
+        assert result["programs"][0]["program"] == expected
+
+
 def test_ha_report_skew_does_not_create_a_phantom_cycle() -> None:
     report = _report(
         wash_stage=[

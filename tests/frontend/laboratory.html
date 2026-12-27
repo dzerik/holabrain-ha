@@ -40,6 +40,46 @@ window.runLabChecks=async()=>{
   assert(!el("button"),"No viewer access");
   lab.remove();return "Scoped preview, revised labels, admin reload and permissions";
 };
+window.runLabAlphaChecks=async()=>{
+  const lab=document.createElement("holabrain-laboratory");
+  const key="holabrain.lab.alpha.v1";
+  localStorage.removeItem(key);
+  lab.entry="entry";
+  lab.hass={language:"en",user:{is_admin:true},callWS:async data=>
+    data.action==="list"?{targets:[target]}:{report:null}};
+  document.body.append(lab);
+  await wait(lab);
+  const el=sel=>lab.shadowRoot.querySelector(sel);
+  assert(el(".alpha") && el("#lab-notice") && el("#report-help"),"First visit and report guidance");
+  el("#dismiss-alpha").click();await wait(lab);
+  assert(!el("#lab-notice") && localStorage.getItem(key)==="1","Notice dismissal");
+  assert(el(".alpha") && el("#report-help"),"Status and instructions persist");
+  lab.targets=[{...target,fields:{}}];await wait(lab);
+  assert(el("#no-fields") && !el("input[type=search]"),"No blank dictionary");
+  lab.targets=[];await wait(lab);
+  assert(el("#no-target") && !el("#tab-install"),"Missing model guidance");
+  localStorage.removeItem(key);
+  lab.remove();return "Alpha disclosure, missing report, missing fields and model";
+};
+window.runLabOriginChecks=async()=>{
+  const lab=document.createElement("holabrain-laboratory");
+  lab.entry="entry";
+  const item={origin:"model",fields:["level"],text:"Estimate",sources:[]};
+  const report={format:"holabrain.lab/v1",device,fields:{},graph:{},comparisons:[],
+    actions:{actions:[],totals:{}},advice:{mode:"import",hypotheses:[item,{...item,origin:"rules"}]}};
+  lab.hass={language:"en",user:{is_admin:true},callWS:async data=>
+    data.action==="list"?{targets:[target]}:{report}};
+  document.body.append(lab);await wait(lab);
+  const root=lab.shadowRoot;
+  root.querySelector("#tab-advice").click();await wait(lab);
+  for(const [mode,label] of [["import","Imported"],["model","Model response"],[undefined,"Unknown source"]]){
+    lab.report={...report,advice:{...report.advice,mode}};await wait(lab);
+    const entries=root.querySelectorAll(".entry");
+    assert(entries[0].textContent.includes(label) && entries[1].textContent.includes("Rules"),
+      "Origin must follow report mode: "+mode);
+  }
+  lab.remove();return "Imported suggestions, actual model responses, rules and legacy reports";
+};
 window.runLabHistoryChecks=async()=>{
   const hass={entities:{},states:{},callApi:async(method,url)=>{
     assert(method==="GET" && !url.includes("foreign"),"History scope");

@@ -50,6 +50,7 @@ the unverified categories are the single most valuable thing you can contribute.
 - [Services](#services)
 - [Options](#options)
 - [Panel and dashboard card](#panel-and-dashboard-card)
+- [Device Laboratory (Alpha)](#device-laboratory-alpha)
 - [One account, one session](#one-account-one-session)
 - [How status arrives](#how-status-arrives)
 - [Troubleshooting](#troubleshooting)
@@ -514,16 +515,49 @@ device: 6f1a…       # optional device registry id; defaults to the first appli
 The assets are served by the integration itself: nothing to install separately, no build step.
 The frontend ships as plain ES modules with a vendored Lit.
 
-Starting with 0.56.0, [generate a model-specific card](docs/profile-dashboard.md)
+You can [generate a model-specific card (Beta)](docs/profile-dashboard.md)
 from HA diagnostics or a saved profile. The card binds live entities by their device
 and role, follows the reported operating state and lists only current HA options.
 Open the generated HTML to try it offline before adding the JSON to Lovelace.
 
-The [appliance laboratory](docs/profile-laboratory.md) combines diagnostics,
-plugin comparisons, cycle replay and optional model suggestions in a local report.
-Administrators can preview read-only sensors, apply them to an account and undo
-the latest change under **Diagnostics → Laboratory**. Automatic discovery of
-additional numeric sensors is opt-in. Reports never enable appliance commands.
+## Device Laboratory (Alpha)
+
+Open **HolaBrain → Diagnostics → Laboratory** as an administrator. The laboratory
+is optional. You can keep using your existing devices and automations without
+configuring it.
+
+**Try one additional reading.** Select an appliance and look at **Fields**.
+Under **Configure profile**, select a reading, give it a name and choose **Preview**.
+Check the affected appliances before you apply the change. The integration reloads
+that account. You can undo the latest account change from the same screen.
+
+![Laboratory Alpha showing additional readings on a sample dishwasher](docs/images/laboratory-alpha.png)
+
+<details>
+<summary>Preview the read-only sensor editor</summary>
+
+![Selecting and naming one sample reading with automatic discovery off](docs/images/laboratory-sensors.png)
+
+</details>
+
+**What Alpha means.** A reported field may be unused on your model. Its name,
+meaning and unit can be uncertain. Selecting a sensor affects matching appliances
+on the account. Automatic discovery is off by default. Enabling it covers **all
+models on that account**, including appliances added later. Reports cannot
+authorize commands.
+
+**Explore a report.** The [profile generator (Alpha)](docs/profile-laboratory.md)
+runs on a separate computer. Open a JSON file from its `laboratory/` folder to
+compare models, inspect commands and review hypotheses. Include exported HA
+history to replay a cycle. Reports are snapshots. Rebuild them to include new
+observations. The experimental [plugin tools](docs/device-profiles.md) and
+[optional AI analysis](docs/profile-advisor.md) run from the command line.
+The HA panel does not call an AI provider.
+
+**Testing another model?** [Share feedback](https://github.com/dzerik/holabrain-ha/issues)
+with the appliance type, model, observed change and what you expected.
+[Review diagnostics for personal information](docs/diagnostics.md#before-you-post)
+before sharing. Keep raw reports, credentials and plugin files private.
 
 ## One account, one session
 
