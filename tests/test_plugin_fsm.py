@@ -195,7 +195,16 @@ def test_offline_viewer_embeds_only_report_and_rendered_diagrams(
     monkeypatch.setattr(viewer, "_render", render)
     assert viewer.main([str(path), "--out", str(dest)]) == 0
     page = dest.read_text()
-    assert "PHN2Zy8+" in page and "MACHINE_STATUS_LIST" in page
+    assert '<template id="diagrams"><img src="data:image/svg+xml;base64,PHN2Zy8+"' in page
+    assert "MACHINE_STATUS_LIST" in page
+    payload = page.split('id="data">', 1)[1].split("</script>", 1)[0]
+    assert "PHN2Zy8+" not in payload
+    assert json.loads(payload)[0]["groups"][0]["diagram"] == 0
     assert "plugin must never execute" not in page
+    monkeypatch.setattr(viewer, "_render", lambda charts, config: ['not a base64 string'])
+    bad = tmp_path / "invalid.html"
+    with pytest.raises(ValueError):
+        viewer.main([str(path), "--out", str(bad)])
+    assert not bad.exists()
     with pytest.raises(SystemExit):
         viewer.main([str(path), "--out", str(dest)])

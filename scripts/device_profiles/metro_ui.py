@@ -388,7 +388,10 @@ def extract_metro_ui(data: bytes, keys: set[str]) -> list[dict]:
             add(module, obj, "program", title, key="mode", code=scalar(props["mode"]))
         elif title and "data" in props and props["data"].type == "array":
             add(module, obj, "group", title, group=title)
-        elif name := _translated(props.get("name")):
-            if name.endswith(".title") and "key" in props:
-                add(module, obj, "option", name, group=name.partition(".")[0])
+        elif (
+            (name := _translated(props.get("name")))
+            and name.endswith(".title")
+            and "key" in props
+        ):
+            add(module, obj, "option", name, group=name.partition(".")[0])
     return sorted(rows, key=lambda row: (row["at"]["line"], row["at"]["column"]))

@@ -64,12 +64,18 @@ def main(argv: list[str] | None = None) -> int:
             groups.append(group)
             pending.append((group, _chart(graph, keys)))
         reports.append({"name": path.name, "graph": graph, "groups": groups})
+    diagrams = []
     for batch in batched(pending, 12):
         images = _render([chart for _, chart in batch], args.puppeteer)
         for (group, _), image in zip(batch, images, strict=True):
-            group["image"] = image
+            # Only renderer output goes into inert image templates. The graph selects
+            # a node by index and never supplies markup or a URL to the browser.
+            base64.b64decode(image, validate=True)
+            group["diagram"] = len(diagrams)
+            diagrams.append(f'<img src="data:image/svg+xml;base64,{image}" alt="Граф состояний">')
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
     simulator = Path(__file__).with_name("simulator.mjs").read_text(encoding="utf-8")
+    template = template.replace("<!--DIAGRAMS-->", "".join(diagrams))
     template = template.replace("/*SIMULATOR*/", simulator)
     commands = Path(__file__).with_name("commands.mjs").read_text(encoding="utf-8")
     template = template.replace("/*WEEX*/", commands)

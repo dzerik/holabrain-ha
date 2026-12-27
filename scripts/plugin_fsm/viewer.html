@@ -144,6 +144,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--green);padding-top:6px
 </div>
 <p id="evidence" class="small">Разбор исходников без запуска плагина. Локальное изменение статуса показывает реакцию интерфейса. Для подтверждения перехода прибора нужны наблюдения. Координаты указаны как строка и байтовая колонка.</p>
 </main>
+<template id="diagrams"><!--DIAGRAMS--></template>
 <script type="application/json" id="data">/*REPORTS*/</script>
 <script type="module">
 /*SIMULATOR*/
@@ -196,7 +197,9 @@ function fill(reset=true){
   const tests=rules.filter(r=>!key||r.target===key);
   el("source").textContent=graph.sources[group.source].file+" · "+group.keys.length+" сост. · "+actions.length+" действ.";
   if(reset){
-    el("chart").src="data:image/svg+xml;base64,"+group.image;
+    const diagram=el("diagrams").content.children.item(group.diagram).cloneNode(true);
+    diagram.id="chart";
+    el("chart").replaceWith(diagram);
     zoom(0);
   }
   el("note").textContent=actions.length?"Сплошная стрелка показывает действие обработчика. Знак вопроса отмечает неизвестное состояние или вычисляемое значение команды.":rules.length?"Здесь видны правила вычисления состояния. Направление перехода между состояниями не установлено.":"В коде найдены значения. Порядок их перечисления не задаёт переходов.";

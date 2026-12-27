@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.64.1] - 2026-12-27
+## [0.64.2] - 2026-12-27
 
 This stable HACS update introduces **Device Laboratory (Alpha)** under
 **HolaBrain → Diagnostics** for administrators. Existing installations can
@@ -61,10 +61,10 @@ for screenshots, scope and limitations.
 - The offline plugin viewer traces button presses through confirmation dialogs,
   shows shared control checks, and simulates reachable interface states. For
   recognized reducers, compare a prediction with a manually entered status.
-- Generate [partial state machines](https://github.com/dzerik/holabrain-ha/blob/v0.64.1/docs/plugin-analysis.md#state-machines) from
+- Generate [partial state machines](https://github.com/dzerik/holabrain-ha/blob/v0.64.2/docs/plugin-analysis.md#state-machines) from
   React Native, Weex and Lua sources. Browse the local rules, actions and
   source locations in Markdown or an offline HTML report.
-- Contributors can [inspect local appliance plugins](https://github.com/dzerik/holabrain-ha/blob/v0.64.1/docs/plugin-analysis.md),
+- Contributors can [inspect local appliance plugins](https://github.com/dzerik/holabrain-ha/blob/v0.64.2/docs/plugin-analysis.md),
   compare field names across versions and check them against Home Assistant
   diagnostics offline. The tool runs separately from Home Assistant.
 
@@ -74,6 +74,8 @@ for screenshots, scope and limitations.
   without counting a second observation. Explicit programme loss and power loss
   still break continuity.
 - Distinguish imported hypotheses from local rules and actual model responses.
+- Use pre-rendered diagram elements in the offline plugin viewer. Report data
+  selects a diagram by index and cannot set the image URL.
 - Profile cards show known values for locked number controls and explain a shared
   lock once. Profile readings now keep their original field names alongside
   localized labels in a separate section.
@@ -867,8 +869,8 @@ First public release.
   and a compliance test that fails if `aiodollin` ever imports Home Assistant.
 - CI: ruff, pytest, `hassfest`, and HACS validation.
 
-[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.64.1...HEAD
-[0.64.1]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...v0.64.1
+[Unreleased]: https://github.com/dzerik/holabrain-ha/compare/v0.64.2...HEAD
+[0.64.2]: https://github.com/dzerik/holabrain-ha/compare/v0.36.2...v0.64.2
 [0.36.2]: https://github.com/dzerik/holabrain-ha/compare/v0.28.2...v0.36.2
 [0.28.2]: https://github.com/dzerik/holabrain-ha/compare/v0.27.1...v0.28.2
 [0.27.1]: https://github.com/dzerik/holabrain-ha/compare/v0.26.7...v0.27.1
